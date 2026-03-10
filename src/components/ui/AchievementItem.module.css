@@ -1,0 +1,13 @@
+.item {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  padding: 16px 10px; border-radius: var(--radius-sm);
+  border: 2px solid var(--bg); transition: all .2s; cursor: pointer;
+  text-align: center;
+}
+.unlocked { border-color: rgba(244,181,30,.4); background: #FFFDF0; }
+.unlocked:hover { transform: scale(1.05); box-shadow: 0 6px 18px rgba(244,181,30,.2); }
+.locked   { opacity: .35; filter: grayscale(1); }
+
+.icon { font-size: 28px; }
+.name { font-size: 11px; font-weight: 700; color: var(--text); }
+.desc { font-size: 10px; color: var(--text-muted); }

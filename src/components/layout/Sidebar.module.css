@@ -1,0 +1,63 @@
+.sidebar {
+  width: var(--sidebar-w); flex-shrink: 0;
+  background: var(--text);
+  display: flex; flex-direction: column;
+  position: fixed; top: 0; left: 0; bottom: 0; z-index: 50;
+}
+.logo {
+  padding: 22px 24px 20px;
+  display: flex; align-items: center; gap: 10px;
+  border-bottom: 1px solid rgba(255,255,255,.07);
+  margin-bottom: 12px;
+}
+.logoDot {
+  width: 34px; height: 34px; background: var(--orange);
+  border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  font-size: 18px; flex-shrink: 0;
+}
+.logoText { font-family: 'Manrope', sans-serif; font-weight: 800; font-size: 20px; color: white; }
+
+.section { padding: 0 14px; margin-bottom: 6px; }
+.sectionLabel {
+  font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  color: rgba(255,255,255,.3); padding: 8px 12px 6px;
+}
+.navItem {
+  width: 100%;
+  display: flex; align-items: center; gap: 12px;
+  padding: 11px 14px; border-radius: var(--radius-sm);
+  color: rgba(255,255,255,.55); font-size: 14px; font-weight: 600;
+  cursor: pointer; transition: all .18s;
+  background: none; border: none; text-align: left;
+  position: relative; margin-bottom: 2px;
+}
+.navItem:hover { background: rgba(255,255,255,.07); color: rgba(255,255,255,.9); }
+.active { background: rgba(255,164,91,.18) !important; color: var(--orange) !important; }
+.active::before {
+  content: ''; position: absolute; left: 0; top: 8px; bottom: 8px;
+  width: 3px; background: var(--orange); border-radius: 0 3px 3px 0;
+}
+.navIcon { font-size: 18px; width: 22px; text-align: center; flex-shrink: 0; }
+.badge {
+  margin-left: auto; background: var(--orange); color: white;
+  font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 100px;
+}
+
+.mascot {
+  margin: auto 16px 24px;
+  background: rgba(255,255,255,.05);
+  border-radius: var(--radius); padding: 16px;
+  border: 1px solid rgba(255,255,255,.08);
+}
+.mascotRow { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.mascotFace { font-size: 28px; }
+.mascotName { font-family: 'Manrope', sans-serif; font-weight: 700; font-size: 13px; color: white; }
+.mascotStatus { font-size: 11px; color: rgba(255,255,255,.4); }
+.mascotMsg {
+  font-size: 12px; color: rgba(255,255,255,.6); line-height: 1.5;
+  border-top: 1px solid rgba(255,255,255,.08); padding-top: 8px;
+}
+
+@media (max-width: 640px) {
+  .sidebar { transform: translateX(-100%); }
+}

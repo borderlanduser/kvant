@@ -1,0 +1,32 @@
+.topbar {
+  background: white; border-bottom: 1px solid rgba(145,217,242,.25);
+  padding: 0 32px; height: 64px;
+  display: flex; align-items: center; justify-content: space-between;
+  position: sticky; top: 0; z-index: 40;
+}
+.greeting { font-family: 'Manrope', sans-serif; font-weight: 700; font-size: 17px; }
+.name { color: var(--orange); }
+.right { display: flex; align-items: center; gap: 14px; }
+.streakBadge {
+  display: flex; align-items: center; gap: 6px;
+  background: #FFF8EE; border: 1.5px solid #FFE0B2;
+  border-radius: 100px; padding: 6px 14px;
+  font-size: 13px; font-weight: 700; color: var(--orange-dark);
+}
+.xpBadge {
+  display: flex; align-items: center; gap: 6px;
+  background: var(--card-bg); border: 1.5px solid var(--teal);
+  border-radius: 100px; padding: 6px 14px;
+  font-size: 13px; font-weight: 700; color: #3a8fb5;
+}
+.avatar {
+  width: 38px; height: 38px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--orange), var(--yellow));
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(255,164,91,.35);
+}
+@media (max-width: 640px) {
+  .topbar { padding: 0 16px; }
+  .xpBadge { display: none; }
+}

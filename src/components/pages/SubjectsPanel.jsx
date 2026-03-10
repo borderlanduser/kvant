@@ -1,0 +1,5 @@
+export { SubjectsPanel as default }     from './Panels'
+export { SubjectsPanel }   from './Panels'
+export { ProgressPanel }   from './Panels'
+export { TasksPanel }      from './Panels'
+export { AchievementsPanel } from './Panels'

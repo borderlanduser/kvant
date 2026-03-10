@@ -1,0 +1,69 @@
+/* ── Hero ── */
+.hero { min-height: 100vh; display: flex; align-items: center; padding: 100px clamp(16px,5vw,80px) 60px; position: relative; overflow: hidden; }
+.blobA { position: absolute; top: -120px; right: -100px; width: 640px; height: 640px; background: radial-gradient(circle, rgba(145,217,242,.25) 0%, transparent 70%); pointer-events: none; }
+.blobB { position: absolute; bottom: -80px; left: -80px;  width: 400px; height: 400px; background: radial-gradient(circle, rgba(255,164,91,.15) 0%, transparent 70%);  pointer-events: none; }
+.heroInner { max-width: 1200px; margin: 0 auto; width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 60px; align-items: center; }
+.heroContent {}
+.heroBadge { display: inline-flex; align-items: center; gap: 8px; background: var(--card-bg); border: 1.5px solid var(--teal); padding: 6px 16px; border-radius: 100px; font-size: 13px; font-weight: 600; color: #3a8fb5; margin-bottom: 24px; }
+.heroTitle { font-size: clamp(32px,4.5vw,52px); font-weight: 800; color: var(--text); margin-bottom: 20px; }
+.heroTitle span { color: var(--orange); }
+.heroSub   { font-size: 18px; color: var(--text-light); max-width: 480px; margin-bottom: 36px; line-height: 1.7; }
+.heroCta   { display: flex; gap: 14px; flex-wrap: wrap; }
+.heroStats { display: flex; gap: 32px; margin-top: 48px; flex-wrap: wrap; }
+.heroStats div strong { display: block; font-family: 'Manrope', sans-serif; font-weight: 800; font-size: 28px; }
+.heroStats div span   { font-size: 13px; color: var(--text-light); }
+.heroVisual { display: flex; justify-content: center; align-items: center; }
+
+/* ── Sections ── */
+.sectionWhite   { background: white;          padding: 100px clamp(16px,5vw,80px); }
+.sectionDefault {                              padding: 100px clamp(16px,5vw,80px); }
+.sectionTinted  { background: var(--card-bg); padding: 100px clamp(16px,5vw,80px); }
+.inner { max-width: 1200px; margin: 0 auto; }
+
+/* ── Steps ── */
+.steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px,1fr)); gap: 24px; margin-top: 52px; }
+.stepCard { background: white; border-radius: var(--radius); padding: 32px 28px; border: 1.5px solid rgba(145,217,242,.3); position: relative; overflow: hidden; transition: transform .2s, box-shadow .2s; }
+.stepCard:hover { transform: translateY(-4px); box-shadow: 0 16px 40px rgba(145,217,242,.2); }
+.stepCard h3 { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+.stepCard p  { font-size: 15px; color: var(--text-light); line-height: 1.6; }
+.stepNum  { font-family: 'Manrope', sans-serif; font-weight: 800; font-size: 48px; color: rgba(145,217,242,.35); position: absolute; top: 16px; right: 20px; line-height: 1; }
+.stepIcon { width: 52px; height: 52px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 26px; margin-bottom: 16px; }
+
+/* ── Subjects grid ── */
+.subjectsGrid { display: grid; grid-template-columns: repeat(auto-fit,minmax(130px,1fr)); gap: 16px; margin-top: 48px; }
+.subjectCard  { background: var(--bg); border-radius: var(--radius); padding: 24px 16px; text-align: center; cursor: pointer; border: 2px solid transparent; transition: all .2s; }
+.subjectCard:hover { border-color: var(--orange); background: white; transform: translateY(-3px); }
+
+/* ── Parents ── */
+.parentsGrid { display: grid; grid-template-columns: repeat(auto-fit,minmax(250px,1fr)); gap: 24px; margin-top: 48px; }
+.parentCard  { background: white; border-radius: var(--radius); padding: 32px 28px; border-left: 4px solid var(--teal); transition: transform .2s; }
+.parentCard:hover { transform: translateY(-4px); }
+.parentIco   { font-size: 32px; margin-bottom: 14px; }
+.parentCard h3 { font-size: 18px; font-weight: 700; margin-bottom: 10px; }
+.parentCard p  { font-size: 15px; color: var(--text-light); line-height: 1.6; }
+
+/* ── FAQ ── */
+.faqWrap  { max-width: 860px; margin: 0 auto; padding: 100px clamp(16px,5vw,80px); }
+.faqItem  { border-bottom: 1.5px solid var(--card-bg); padding: 20px 0; cursor: pointer; }
+.faqQ     { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-family: 'Manrope', sans-serif; font-weight: 700; font-size: 17px; }
+.faqToggle { width: 32px; height: 32px; border-radius: 8px; background: var(--card-bg); display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 18px; transition: all .2s; }
+.faqOpen  { background: var(--orange) !important; color: white; transform: rotate(45deg); }
+.faqA     { font-size: 15px; color: var(--text-light); line-height: 1.7; padding-top: 14px; animation: fadeUp .3s ease; }
+
+/* ── CTA Banner ── */
+.ctaBanner { margin: 0 clamp(16px,5vw,80px) 80px; background: linear-gradient(135deg, var(--text) 0%, #3d4f5c 100%); border-radius: 24px; padding: 64px clamp(24px,6vw,80px); display: flex; align-items: center; justify-content: space-between; gap: 32px; flex-wrap: wrap; position: relative; overflow: hidden; }
+.ctaBanner::before { content: ''; position: absolute; top: -60px; right: -60px; width: 300px; height: 300px; background: radial-gradient(circle, rgba(255,164,91,.25) 0%, transparent 70%); }
+.ctaBanner h2 { font-size: clamp(22px,3vw,34px); font-weight: 800; color: white; max-width: 480px; }
+.ctaBanner p  { color: rgba(255,255,255,.55); margin-top: 10px; font-size: 16px; }
+.ctaBtn { background: var(--orange); color: white; padding: 18px 36px; border-radius: var(--radius); font-family: 'Manrope', sans-serif; font-weight: 800; font-size: 16px; white-space: nowrap; box-shadow: 0 8px 24px rgba(255,164,91,.4); transition: all .2s; flex-shrink: 0; }
+.ctaBtn:hover { transform: translateY(-2px); box-shadow: 0 14px 36px rgba(255,164,91,.5); }
+
+/* ── Footer ── */
+.footer { background: var(--text); color: rgba(255,255,255,.45); padding: 36px clamp(16px,5vw,80px); display: flex; justify-content: space-between; align-items: center; font-size: 14px; flex-wrap: wrap; gap: 12px; }
+.footerLogo { font-family: 'Manrope', sans-serif; font-weight: 800; color: white; font-size: 18px; }
+
+/* ── Responsive ── */
+@media (max-width: 768px) {
+  .heroInner  { grid-template-columns: 1fr; gap: 40px; }
+  .heroVisual { display: none; }
+}
