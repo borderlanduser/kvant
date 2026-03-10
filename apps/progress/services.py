@@ -1,0 +1,65 @@
+"""
+apps/progress/services.py
+
+ProgressService — бизнес-логика обновления прогресса.
+Отделена от views для чистоты архитектуры (Container/Presenter аналог на бэкенде).
+"""
+from django.utils import timezone
+from django.db import transaction
+from datetime import date
+
+from .models import UserSubjectProgress, DailyActivity
+
+
+class ProgressService:
+
+    XP_CORRECT   = 10   # XP за правильный ответ
+    XP_WRONG     = 2    # XP за неправильный (за попытку)
+    PROGRESS_STEP = 5   # +5% к теме за правильный ответ
+
+    @classmethod
+    @transaction.atomic
+    def update(cls, user, task, is_correct: bool) -> int:
+        """
+        Обновляет прогресс по теме, XP и серию дней.
+        Возвращает количество начисленного XP.
+        """
+        xp = cls.XP_CORRECT if is_correct else cls.XP_WRONG
+
+        # 1. Обновить прогресс по теме
+        if is_correct:
+            topic = task.lesson.topic
+            progress_obj, _ = UserSubjectProgress.objects.get_or_create(
+                user=user, topic=topic,
+                defaults={'progress': 0}
+            )
+            progress_obj.progress   = min(100, progress_obj.progress + cls.PROGRESS_STEP)
+            progress_obj.last_studied = timezone.now()
+            progress_obj.save()
+
+        # 2. Начислить XP
+        user.xp += xp
+        user.last_activity = date.today()
+
+        # 3. Обновить серию дней
+        today = date.today()
+        yesterday = today.replace(day=today.day - 1) if today.day > 1 else today
+
+        if user.last_activity == yesterday or user.last_activity == today:
+            if user.last_activity != today:
+                user.streak_days += 1
+        else:
+            user.streak_days = 1  # серия прервана
+
+        user.save(update_fields=['xp', 'streak_days', 'last_activity'])
+
+        # 4. Записать дневную активность
+        activity, _ = DailyActivity.objects.get_or_create(
+            user=user, date=today,
+            defaults={'tasks_completed': 0, 'xp_earned': 0}
+        )
+        activity.tasks_completed += 1
+        activity.xp_earned       += xp
+        activity.save()
+
+        return xp
