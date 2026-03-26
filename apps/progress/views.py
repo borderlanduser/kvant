@@ -2,7 +2,7 @@ from django.utils import timezone
 from django.db.models import Count, Q
 from rest_framework import generics, views, response, status
 from rest_framework.permissions import IsAuthenticated
-
+from rest_framework.decorators import api_view, permission_classes
 from apps.subjects.models import Task
 from .models import UserSubjectProgress, TaskAttempt, DailyActivity
 from .serializers import (
@@ -10,8 +10,8 @@ from .serializers import (
     DailyActivitySerializer, StudentStatsSerializer,
 )
 from .services import ProgressService
-
-
+from rest_framework.decorators import api_view, permission_classes
+from apps.progress.models import UserSubjectProgress
 class MyProgressView(generics.ListAPIView):
     """GET /api/progress/ — весь прогресс текущего ученика."""
     serializer_class = TopicProgressSerializer
@@ -78,3 +78,63 @@ class StatsView(views.APIView):
             'weekly_activity':  weekly,
         }
         return response.Response(StudentStatsSerializer(data).data)
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def my_mistakes(request):
+    """
+    GET /api/progress/mistakes/
+    Возвращает задания где ученик ошибался + объяснение.
+    """
+    user = request.user
+
+    # Находим задания где были ошибки
+    wrong_attempts = TaskAttempt.objects.filter(
+        user=user, is_correct=False
+    ).select_related(
+        'task__lesson__topic__subject'
+    ).order_by('-created_at')
+
+    # Группируем по заданию — берём только уникальные
+    seen = set()
+    mistakes = []
+    for attempt in wrong_attempts:
+        task = attempt.task
+        if task.id in seen:
+            continue
+        seen.add(task.id)
+
+        solved_correctly = TaskAttempt.objects.filter(
+            user=user,
+            task__lesson__topic=task.lesson.topic,
+            is_correct=True,
+            created_at__gt=attempt.created_at,
+        ).exists()
+
+        mistakes.append({
+            'task_id':        task.id,
+            'question':       task.question,
+            'my_answer':      attempt.answer,
+            'correct_answer': task.correct,
+            'explanation':    task.explanation,
+            'subject':        task.lesson.topic.subject.name,
+            'subject_icon':   task.lesson.topic.subject.icon,
+            'topic':          task.lesson.topic.title,
+            'topic_id':       task.lesson.topic.id,
+            'lesson_title':   task.lesson.title,
+            'video_url':      task.lesson.video_embed_url,
+            'theory':         task.lesson.theory,
+            'solved_after':   solved_correctly,
+            'date':           str(attempt.created_at.date()),
+            'options': {
+                'a': task.answer_a,
+                'b': task.answer_b,
+                'c': task.answer_c,
+                'd': task.answer_d,
+            }
+        })
+
+    return response.Response({
+        'mistakes': mistakes,
+        'total':    len(mistakes),
+        'unsolved': len([m for m in mistakes if not m['solved_after']]),
+    })

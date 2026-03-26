@@ -1,85 +1,139 @@
 """
 apps/recommendations/views.py
-
-Связывает Django (данные из БД) с ML-движком (ml/recommender.py).
-Это «Container» в нашей архитектуре — собирает данные и передаёт их алгоритму.
+Адаптивная система: рекомендации + генерация заданий + обратная связь по ошибкам.
 """
-from rest_framework import views, response
+from rest_framework import views, response, status
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from django.db.models import Count, Q
+from django.utils import timezone
 
-from apps.subjects.models import Subject, Lesson
-from apps.progress.models import UserSubjectProgress, TaskAttempt
+from apps.subjects.models import Subject, Topic, Lesson, Task
+from apps.progress.models import UserSubjectProgress, TaskAttempt, DailyActivity
 from ml.recommender import AdaptiveRecommender, TopicFeatures
+from .yandex_generator import generate_task as yandex_generate
+from apps.subjects.models import Task as SubjectTask
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def generate_ai_task(request):
+    """
+    GET /api/recommendations/ai-task/?topic_id=1
+    Генерирует уникальное задание через YandexGPT.
+    """
+    topic_id = request.query_params.get('topic_id')
+    if not topic_id:
+        return response.Response({'error': 'topic_id обязателен'}, status=400)
 
+    try:
+        topic = Topic.objects.get(id=topic_id)
+    except Topic.DoesNotExist:
+        return response.Response({'error': 'Тема не найдена'}, status=404)
 
+    try:
+        prog = UserSubjectProgress.objects.get(user=request.user, topic=topic)
+        progress_pct = prog.progress
+    except UserSubjectProgress.DoesNotExist:
+        progress_pct = 0
+
+    if progress_pct < 40:
+        rec_type = 'REPEAT'
+    elif progress_pct >= 80:
+        rec_type = 'HARD'
+    else:
+        rec_type = 'NEW'
+
+    grade = getattr(request.user, 'grade', 7) or 7
+
+    try:
+        exclude_raw = request.query_params.get('exclude', '')
+        exclude = exclude_raw.split('|||') if exclude_raw else []
+
+        task_data = yandex_generate(
+            topic_title=topic.title,
+            subject_name=topic.subject.name,
+            rec_type=rec_type,
+            grade=grade,
+            exclude=exclude,
+        )
+
+        lesson = Lesson.objects.filter(topic=topic).first()
+        if lesson:
+            ai_task = Task.objects.create(
+                lesson=lesson,
+                question=task_data['question'],
+                answer_a=task_data['options']['a'],
+                answer_b=task_data['options']['b'],
+                answer_c=task_data['options']['c'],
+                answer_d=task_data['options']['d'],
+                correct=task_data['correct_index'],
+                explanation=task_data['explanation'],
+            )
+            task_data['real_task_id'] = ai_task.id
+
+        task_data['topic_id']    = topic.id
+        task_data['topic_title'] = topic.title
+        task_data['rec_type']    = rec_type
+        task_data['source']      = 'yandex_gpt'
+        return response.Response(task_data)
+
+    except Exception as e:
+        return response.Response({'error': str(e)}, status=500)
 class RecommendationsView(views.APIView):
-    """
-    GET /api/recommendations/
-    Возвращает персональные рекомендации для текущего ученика.
-
-    Query params:
-      n=5  — количество рекомендаций (по умолчанию 5)
-    """
+    """GET /api/recommendations/ — персональные рекомендации."""
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
         user = request.user
         n    = int(request.query_params.get('n', 5))
 
-        # 1. Получить весь прогресс ученика из БД
-        progress_qs = UserSubjectProgress.objects.filter(
-            user=user
-        ).select_related('topic__subject')
-
+        progress_qs  = UserSubjectProgress.objects.filter(user=user).select_related('topic__subject')
         progress_map = {p.topic_id: p for p in progress_qs}
 
-        # 2. Получить точность ответов по каждой теме
         accuracy_qs = TaskAttempt.objects.filter(user=user).values(
             'task__lesson__topic_id'
         ).annotate(
             total=Count('id'),
             correct=Count('id', filter=Q(is_correct=True))
         )
-        accuracy_map = {
-            row['task__lesson__topic_id']: row
-            for row in accuracy_qs
-        }
+        accuracy_map = {row['task__lesson__topic_id']: row for row in accuracy_qs}
 
-        # 3. Собрать TopicFeatures для каждой темы
         features = []
         for subject in Subject.objects.prefetch_related('topics__lessons'):
             for topic in subject.topics.all():
                 prog = progress_map.get(topic.id)
                 acc  = accuracy_map.get(topic.id, {'total': 0, 'correct': 0})
-
-                # Доступные уроки (не завершённые)
-                completed_ids = set()  # в реальности — из отдельной таблицы
-                available = list(
-                    topic.lessons.exclude(id__in=completed_ids).values_list('id', flat=True)
-                )
+                available = list(topic.lessons.values_list('id', flat=True))
                 if not available:
                     continue
-
                 features.append(TopicFeatures(
-                    topic_id           = topic.id,
-                    topic_title        = topic.title,
-                    subject_name       = subject.name,
-                    subject_icon       = subject.icon,
-                    progress           = prog.progress if prog else 0,
-                    last_studied       = prog.last_studied if prog else None,
-                    attempts_total     = acc['total'],
-                    attempts_correct   = acc['correct'],
-                    available_lessons  = available,
+                    topic_id          = topic.id,
+                    topic_title       = topic.title,
+                    subject_name      = subject.name,
+                    subject_icon      = subject.icon,
+                    progress          = prog.progress if prog else 0,
+                    last_studied      = prog.last_studied if prog else None,
+                    attempts_total    = acc['total'],
+                    attempts_correct  = acc['correct'],
+                    available_lessons = available,
                 ))
 
-        # 4. Запустить алгоритм
         engine = AdaptiveRecommender()
         recs   = engine.recommend(features, n=n)
 
-        # 5. Сериализовать результат
-        result = [
-            {
+        result = []
+        for r in recs:
+            # Добавляем видео урока к рекомендации
+            try:
+                lesson = Lesson.objects.get(id=r.lesson_id)
+                video_url = lesson.video_embed_url
+                lesson_title = lesson.title
+            except Lesson.DoesNotExist:
+                video_url = ''
+                lesson_title = ''
+
+            result.append({
                 'lesson_id':    r.lesson_id,
+                'lesson_title': lesson_title,
                 'topic_id':     r.topic_id,
                 'topic_title':  r.topic_title,
                 'subject_name': r.subject_name,
@@ -87,8 +141,265 @@ class RecommendationsView(views.APIView):
                 'type':         r.rec_type,
                 'priority':     round(r.priority, 3),
                 'reason':       r.reason,
-            }
-            for r in recs
-        ]
+                'video_url':    video_url,
+            })
 
         return response.Response({'recommendations': result, 'count': len(result)})
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def get_adaptive_task(request):
+    """
+    GET /api/recommendations/task/?topic_id=1
+    Возвращает адаптивное задание для темы.
+    Алгоритм выбирает задание на основе истории ошибок ученика.
+    """
+    topic_id = request.query_params.get('topic_id')
+    if not topic_id:
+        return response.Response({'error': 'topic_id обязателен'}, status=400)
+
+    user = request.user
+
+    try:
+        topic = Topic.objects.get(id=topic_id)
+    except Topic.DoesNotExist:
+        return response.Response({'error': 'Тема не найдена'}, status=404)
+
+    # Задания которые ученик уже решал правильно
+    correct_task_ids = set(
+        TaskAttempt.objects.filter(user=user, is_correct=True)
+        .values_list('task_id', flat=True)
+    )
+
+    # Задания где ученик ошибался (нужно повторить)
+    wrong_task_ids = set(
+        TaskAttempt.objects.filter(user=user, is_correct=False)
+        .values_list('task_id', flat=True)
+    )
+
+    # Все задания темы
+    all_tasks = Task.objects.filter(lesson__topic=topic).select_related('lesson')
+
+    if not all_tasks.exists():
+        return response.Response({'error': 'Нет заданий по этой теме'}, status=404)
+
+    # Приоритет выбора задания:
+    # 1. Задания где были ошибки (повторить)
+    # 2. Новые задания (ещё не решались)
+    # 3. Уже решённые (если больше нечего)
+    repeat_tasks = [t for t in all_tasks if t.id in wrong_task_ids]
+    new_tasks    = [t for t in all_tasks if t.id not in correct_task_ids and t.id not in wrong_task_ids]
+    done_tasks   = [t for t in all_tasks if t.id in correct_task_ids]
+
+    if repeat_tasks:
+        task = repeat_tasks[0]
+        task_source = 'repeat'
+    elif new_tasks:
+        task = new_tasks[0]
+        task_source = 'new'
+    else:
+        task = done_tasks[0]
+        task_source = 'review'
+
+    # Видео урока для этого задания
+    lesson = task.lesson
+    video_url = lesson.video_embed_url
+
+    return response.Response({
+        'task': {
+            'id':          task.id,
+            'question':    task.question,
+            'options': {
+                'a': task.answer_a,
+                'b': task.answer_b,
+                'c': task.answer_c,
+                'd': task.answer_d,
+            },
+            'xp_reward':   lesson.xp_reward,
+            'difficulty':  lesson.difficulty,
+        },
+        'lesson': {
+            'id':        lesson.id,
+            'title':     lesson.title,
+            'theory':    lesson.theory,
+            'video_url': video_url,
+        },
+        'topic': {
+            'id':    topic.id,
+            'title': topic.title,
+        },
+        'task_source': task_source,  # repeat | new | review
+        'reason': {
+            'repeat': '⚠️ Ты ошибался в этом задании — давай повторим!',
+            'new':    '🆕 Новое задание по этой теме',
+            'review': '🔄 Повторение — мать учения!',
+        }[task_source],
+    })
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def submit_ai_answer(request):
+    """
+    POST /api/recommendations/submit-ai/
+    Сохраняет результат задания от YandexGPT в БД.
+    """
+    topic_id   = request.data.get('topic_id')
+    is_correct = request.data.get('is_correct', False)
+    question   = request.data.get('question', '')
+    task_id = request.data.get('task_id')
+
+    if not topic_id:
+        return response.Response({'error': 'topic_id обязателен'}, status=400)
+
+    try:
+        topic = Topic.objects.get(id=topic_id)
+    except Topic.DoesNotExist:
+        return response.Response({'error': 'Тема не найдена'}, status=404)
+
+    user    = request.user
+    subject = topic.subject
+    xp_earn = 10 if is_correct else 0
+
+    # Обновляем прогресс по теме
+    prog, _ = UserSubjectProgress.objects.get_or_create(
+        user=user, topic=topic, defaults={'progress': 0}
+    )
+    if is_correct:
+        prog.progress = min(100, prog.progress + 5)
+    else:
+        prog.progress = max(0, prog.progress - 2)
+    prog.last_studied = timezone.now()
+    prog.save()
+
+    # Обновляем XP
+    if is_correct:
+        user.xp += xp_earn
+        user.save(update_fields=['xp'])
+
+    # Обновляем streak
+    today = timezone.now().date()
+    daily, created = DailyActivity.objects.get_or_create(
+        user=user, date=today, defaults={'tasks_completed': 0, 'xp_earned': 0}
+    )
+    daily.tasks_completed += 1
+    if is_correct:
+        daily.xp_earned += xp_earn
+    daily.save()
+
+    # Обновляем streak_days
+    yesterday = today - timezone.timedelta(days=1)
+    had_yesterday = DailyActivity.objects.filter(
+        user=user, date=yesterday, tasks_completed__gt=0
+    ).exists()
+
+    if created:  # первый раз сегодня
+        if had_yesterday:
+            user.streak_days = (user.streak_days or 0) + 1
+        else:
+            user.streak_days = 1
+        user.save(update_fields=['streak_days'])
+
+    # Сохраняем попытку в БД чтобы ошибки попадали в "Мои ошибки"
+    if task_id:
+        try:
+            from apps.subjects.models import Task as SubjectTask
+            task_obj = SubjectTask.objects.get(id=task_id)
+            TaskAttempt.objects.create(
+                user=user,
+                task=task_obj,
+                answer=task_obj.correct if is_correct else 'b',
+                is_correct=is_correct,
+                time_spent=0,
+            )
+        except Exception:
+            pass
+    return response.Response({
+        'is_correct':   is_correct,
+        'xp_earned':    xp_earn,
+        'progress_now': prog.progress,
+        'streak':       user.streak_days,
+        'total_xp':     user.xp,
+    })
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def submit_answer(request):
+    """
+    POST /api/recommendations/submit/
+    Принимает ответ, сохраняет попытку, обновляет прогресс.
+    Возвращает: правильно/нет + объяснение + видео если ошибка.
+    """
+    task_id    = request.data.get('task_id')
+    answer     = request.data.get('answer', '').lower()
+    time_spent = request.data.get('time_spent', 0)
+
+    if not task_id or not answer:
+        return response.Response({'error': 'task_id и answer обязательны'}, status=400)
+
+    try:
+        task = Task.objects.select_related('lesson__topic__subject').get(id=task_id)
+    except Task.DoesNotExist:
+        return response.Response({'error': 'Задание не найдено'}, status=404)
+
+    user       = request.user
+    is_correct = (answer == task.correct)
+
+    # Сохраняем попытку
+    TaskAttempt.objects.create(
+        user       = user,
+        task       = task,
+        answer     = answer,
+        is_correct = is_correct,
+        time_spent = time_spent,
+    )
+
+    # Обновляем прогресс и XP
+    topic   = task.lesson.topic
+    subject = topic.subject
+
+    prog, _ = UserSubjectProgress.objects.get_or_create(
+        user=user, topic=topic,
+        defaults={'progress': 0}
+    )
+
+    if is_correct:
+        prog.progress    = min(100, prog.progress + 5)
+        prog.last_studied = timezone.now()
+        prog.save()
+        user.xp += task.lesson.xp_reward
+        user.save(update_fields=['xp'])
+    else:
+        # При ошибке — чуть снижаем прогресс
+        prog.progress = max(0, prog.progress - 2)
+        prog.last_studied = timezone.now()
+        prog.save()
+
+    # Обновляем DailyActivity
+    today = timezone.now().date()
+    daily, _ = DailyActivity.objects.get_or_create(user=user, date=today)
+    daily.tasks_completed += 1
+    if is_correct:
+        daily.xp_earned += task.lesson.xp_reward
+    daily.save()
+
+    # Формируем ответ
+    result = {
+        'is_correct':    is_correct,
+        'correct_answer': task.correct,
+        'explanation':   task.explanation,
+        'xp_earned':     task.lesson.xp_reward if is_correct else 0,
+        'progress_now':  prog.progress,
+    }
+
+    # Если ошибка — добавляем видео по теме для изучения
+    if not is_correct:
+        lesson = task.lesson
+        result['error_help'] = {
+            'message':   f'Не расстраивайся! Посмотри урок «{lesson.title}» — там всё объясняется.',
+            'video_url': lesson.video_embed_url,
+            'theory':    lesson.theory,
+            'topic':     topic.title,
+            'subject':   subject.name,
+        }
+
+    return response.Response(result)

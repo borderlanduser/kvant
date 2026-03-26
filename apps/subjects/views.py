@@ -9,7 +9,7 @@ from .serializers import (
 class SubjectListView(generics.ListAPIView):
     """GET /api/subjects/ — список всех предметов."""
     queryset         = Subject.objects.all()
-    serializer_class = SubjectListSerializer
+    serializer_class = SubjectSerializer
 
 
 class SubjectDetailView(generics.RetrieveAPIView):

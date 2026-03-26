@@ -1,9 +1,9 @@
 from django.urls import path
-from apps.users.views import ProfileView, ChildrenView
+from apps.users.views import ProfileView, ChildrenView, child_progress, add_child
 
 urlpatterns = [
-    # GET/PATCH /api/users/me/
-    path('me/',       ProfileView.as_view(),  name='user-profile'),
-    # GET /api/users/children/   — для родителя
-    path('children/', ChildrenView.as_view(), name='user-children'),
+    path('me/',                              ProfileView.as_view(),  name='user-profile'),
+    path('children/',                        ChildrenView.as_view(), name='user-children'),
+    path('children/<int:child_id>/progress/', child_progress,        name='child-progress'),
+    path('add-child/',                       add_child,              name='add-child'),
 ]
