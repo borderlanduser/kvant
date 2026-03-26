@@ -1,15 +1,32 @@
 import styles from './Sidebar.module.css'
 
 const NAV_ITEMS = [
-  { id: 'home',         icon: '🏠', label: 'Главная'       },
-  { id: 'subjects',     icon: '📚', label: 'Мои предметы'  },
-  { id: 'progress',     icon: '📊', label: 'Прогресс'      },
-  { id: 'tasks',        icon: '⚡', label: 'Задания',  badge: 3 },
-  { id: 'achievements', icon: '🏆', label: 'Достижения'    },
+  { id: 'home',         icon: '🏠', label: 'Главная'      },
+  { id: 'subjects',     icon: '📚', label: 'Мои предметы' },
+  { id: 'progress',     icon: '📊', label: 'Прогресс'     },
+  { id: 'tasks',        icon: '⚡', label: 'Задания'      },
+  { id: 'achievements', icon: '🏆', label: 'Достижения'   },
+  { id: 'mistakes', icon: '📝', label: 'Мои ошибки' },
 ]
 
-/** Presenter: боковая панель дашборда. Принимает activePage и onNavigate извне. */
-export default function Sidebar({ activePage, onNavigate }) {
+const PARENT_ITEMS = [
+  { id: 'home',   icon: '🏠', label: 'Главная'   },
+  { id: 'parent', icon: '👨‍👧', label: 'Мои дети' },
+]
+
+export default function Sidebar({ activePage, onNavigate, user, streak = 0 }) {
+  const isParent = user?.role === 'parent'
+  const items = isParent ? PARENT_ITEMS : NAV_ITEMS
+
+  const solved = Math.floor((user?.xp ?? 0) / 10)
+
+  const messages = [
+    streak > 0 ? `🔥 ${streak} дней подряд! Так держать!` : '👋 Начни решать задания!',
+    solved > 0 ? `✅ Решено ${solved} задач — молодец!` : '💪 Реши первое задание!',
+    user?.xp > 100 ? `⭐ Уже ${user.xp} XP — отличный результат!` : '🚀 Зарабатывай XP за задания!',
+  ]
+  const msg = messages[Math.floor(Date.now() / 10000) % messages.length]
+
   return (
     <aside className={styles.sidebar}>
       <div className={styles.logo}>
@@ -19,7 +36,7 @@ export default function Sidebar({ activePage, onNavigate }) {
 
       <div className={styles.section}>
         <div className={styles.sectionLabel}>Навигация</div>
-        {NAV_ITEMS.map(item => (
+        {items.map(item => (
           <button
             key={item.id}
             className={`${styles.navItem} ${activePage === item.id ? styles.active : ''}`}
@@ -27,7 +44,6 @@ export default function Sidebar({ activePage, onNavigate }) {
           >
             <span className={styles.navIcon}>{item.icon}</span>
             {item.label}
-            {item.badge && <span className={styles.badge}>{item.badge}</span>}
           </button>
         ))}
       </div>
@@ -40,7 +56,9 @@ export default function Sidebar({ activePage, onNavigate }) {
             <div className={styles.mascotStatus}>● Онлайн</div>
           </div>
         </div>
-        <div className={styles.mascotMsg}>Ты решил 3 задачи подряд! Так держать! 🔥</div>
+        <div className={styles.mascotMsg}>
+          {isParent ? '👨‍👧 Следите за успехами детей!' : msg}
+        </div>
       </div>
     </aside>
   )
