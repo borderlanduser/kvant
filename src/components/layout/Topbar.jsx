@@ -43,7 +43,7 @@ export default function Topbar({ name = 'Ученик', streak = 0, xp = 0, user
                 <div className={styles.dropAvatar}>{initials}</div>
                 <div>
                   <div className={styles.dropName}>{name}</div>
-                  <div className={styles.dropRole}>Ученик</div>
+                  <div className={styles.dropRole}>{user?.role === 'parent' ? 'Родитель' : 'Ученик'}</div>
                 </div>
               </div>
 

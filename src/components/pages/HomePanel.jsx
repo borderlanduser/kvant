@@ -4,6 +4,7 @@ import WeekChart   from '../ui/WeekChart'
 import ProgressBar from '../ui/ProgressBar'
 import styles from './HomePanel.module.css'
 
+
 const SUBJECT_COLORS = {
   'Математика':   { color: '#FFA45B', bg: '#FFF3E8', icon: '🔢' },
   'Русский язык': { color: '#91D9F2', bg: '#E8F4FD', icon: '📖' },
@@ -20,13 +21,12 @@ export default function HomePanel({ onOpenLesson, subjects: rawSubjects, progres
   // Реальные данные из user и progress
   const totalXP    = user?.xp ?? 0
   const streak     = user?.streak_days ?? 0
-  // Считаем из XP: каждое задание даёт 10 XP
-  const totalSolved = Math.floor(totalXP / 10)
+  const totalSolved = stats?.tasks_total ?? Math.floor(totalXP / 10)
 
   const STATS = [
-    { icon: '🔥', label: 'Дней подряд',   value: streak,                    trend: '+1 сегодня',    trendUp: true },
-    { icon: '⭐', label: 'Очков опыта',    value: totalXP.toLocaleString(), trend: '+80 за неделю', trendUp: true },
-    { icon: '✅', label: 'Заданий решено', value: totalSolved,               trend: '+8 за неделю',  trendUp: true },
+    { icon: '🔥', label: 'Дней подряд',   value: streak },
+    { icon: '⭐', label: 'Очков опыта',    value: totalXP.toLocaleString() },
+    { icon: '✅', label: 'Заданий решено', value: totalSolved },
   ]
 
   // Прогресс по предметам: progress[].topic — это ID темы
@@ -43,13 +43,38 @@ export default function HomePanel({ onOpenLesson, subjects: rawSubjects, progres
     return Math.round(values.reduce((a, b) => a + b, 0) / values.length)
   }
 
-  // Дневная цель считается из DailyActivity — пока считаем из totalSolved
+  // Дневная цель — берём реальные данные за сегодня из stats
   const dailyGoal = 5
-  const dailyDone = Math.min(totalSolved, dailyGoal)
-  const dailyPct  = Math.round((dailyDone / dailyGoal) * 100)
+  const todayActivity = stats?.week_activity?.find(d => d.is_today)
+  const dailyDone = todayActivity?.tasks_completed ?? 0
+  const dailyPct  = Math.min(Math.round((dailyDone / dailyGoal) * 100), 100)
 
-  // Первая тема первого предмета для кнопки "Продолжить"
-  const firstTopicId = subjects[0]?.topics?.[0]?.id ?? 1
+  // Кнопка "Продолжить" — выбираем тему с наименьшим прогрессом из всех предметов
+  const getSmartTopicId = () => {
+    // Собираем все темы всех предметов
+    const allTopics = subjects.flatMap(subj =>
+      (subj.topics || []).map(t => ({
+        id:       t.id,
+        progress: progressByTopic[t.id] ?? 0,
+        subject:  subj.name,
+      }))
+    )
+    if (!allTopics.length) return 1
+
+    // Сортируем по прогрессу (меньше прогресс = приоритет)
+    // Темы с прогрессом 100 уходят в конец
+    const sorted = allTopics
+      .filter(t => t.progress < 100)
+      .sort((a, b) => a.progress - b.progress)
+
+    if (!sorted.length) return allTopics[0].id
+
+    // Из топ-3 тем с наименьшим прогрессом выбираем случайную
+    const top = sorted.slice(0, 3)
+    return top[Math.floor(Math.random() * top.length)].id
+  }
+
+  const continueTopicId = getSmartTopicId()
 
   return (
     <div className={styles.wrap}>
@@ -57,8 +82,8 @@ export default function HomePanel({ onOpenLesson, subjects: rawSubjects, progres
       {/* Daily banner */}
       <div className={styles.banner}>
         <div className={styles.bannerLeft}>
-          <h3>Дневная цель — {dailyPct >= 100 ? 'достигнута! 🎉' : 'почти достигнута!'}</h3>
-          <p>Осталось {Math.max(0, dailyGoal - dailyDone)} заданий, чтобы сохранить серию 🔥</p>
+          <h3>Дневная цель — {dailyPct >= 100 ? 'достигнута! 🎉' : dailyDone === 0 ? 'начнём сегодня!' : 'продолжай!'}</h3>
+          <p>{dailyDone === 0 ? 'Реши 5 заданий чтобы сохранить серию 🔥' : `Осталось ${Math.max(0, dailyGoal - dailyDone)} заданий, чтобы сохранить серию 🔥`}</p>
           <div className={styles.progRow}>
             <div className={styles.bannerBar}>
               <div className={styles.bannerFill} style={{ width: `${Math.min(dailyPct, 100)}%` }} />
@@ -67,7 +92,7 @@ export default function HomePanel({ onOpenLesson, subjects: rawSubjects, progres
           </div>
         </div>
         <span className={styles.mascot}>🤖</span>
-        <button className={styles.continueBtn} onClick={() => onOpenLesson(firstTopicId)}>
+        <button className={styles.continueBtn} onClick={() => onOpenLesson(continueTopicId)}>
           Продолжить →
         </button>
       </div>
@@ -160,11 +185,11 @@ export default function HomePanel({ onOpenLesson, subjects: rawSubjects, progres
           }
         </div>
 
-        <div className="card">
+        <div className="card" style={{ alignSelf: 'start' }}>
           <div className="card-header">
             <span className="card-title">Активность за неделю</span>
           </div>
-          <WeekChart data={[]} />
+          <WeekChart data={stats?.week_activity ?? []} />
         </div>
       </div>
 

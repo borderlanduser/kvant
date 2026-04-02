@@ -2,11 +2,11 @@ import { useState, useEffect } from 'react'
 import { getMistakes, getAITask, submitAIAnswer } from '../../api/api'
 
 export default function MistakesPanel({ onOpenLesson, onRefresh }) {
-  const [data,        setData]        = useState(null)
-  const [loading,     setLoading]     = useState(true)
-  const [filter,      setFilter]      = useState('all')
+  const [data,         setData]         = useState(null)
+  const [loading,      setLoading]      = useState(true)
+  const [filter,       setFilter]       = useState('all')
   const [expandedSubj, setExpandedSubj] = useState({})
-  const [practicing,  setPracticing]  = useState(null)  // {mistake, task, selected, submitted, result}
+  const [practicing,   setPracticing]   = useState(null)
 
   const loadMistakes = () => {
     setLoading(true)
@@ -16,7 +16,6 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
   useEffect(() => { loadMistakes() }, [])
   useEffect(() => { if (onRefresh) loadMistakes() }, [onRefresh])
 
-  // Начать повторение конкретного задания
   const startPractice = async (mistake) => {
     setPracticing({ mistake, task: null, selected: null, submitted: false, result: null, loading: true })
     const data = await getAITask(mistake.topic_id, [mistake.question])
@@ -25,11 +24,12 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
         ...prev,
         loading: false,
         task: data.source === 'yandex_gpt' ? {
+          id: data.real_task_id ?? null,
           question: data.question,
           options: data.options,
           correct_index: data.correct_index,
           explanation: data.explanation,
-          ai_generated: true,
+          ai_generated: !data.real_task_id,
         } : data.task,
         topicId: mistake.topic_id,
       }))
@@ -42,45 +42,44 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
   }
 
   const submitPractice = async () => {
-  if (!practicing?.selected || practicing.submitted) return
-  const { task, selected, topicId, mistake } = practicing
-  const isCorrect = selected === task.correct_index
-  
-  const saved = await submitAIAnswer(topicId, isCorrect, task.question)
-  
-  setPracticing(prev => ({
-    ...prev,
-    submitted: true,
-    result: { isCorrect, explanation: task.explanation, xp: saved?.xp_earned ?? 0 }
-  }))
+    if (!practicing?.selected || practicing.submitted) return
+    const { task, selected, topicId, mistake } = practicing
+    const isCorrect = selected === task.correct_index
 
-  if (isCorrect) {
-  // Обновляем локально сразу
-  setData(prev => {
-    if (!prev) return prev
-    const updated = prev.mistakes.map(m => 
-      m.topic_id === practicing.mistake.topic_id 
-        ? { ...m, solved_after: true }
-        : m
-    )
-    const unsolved = updated.filter(m => !m.solved_after).length
-    return { ...prev, mistakes: updated, unsolved }
-  })
-  setTimeout(() => loadMistakes(), 2000)
-}
-}
+    const saved = await submitAIAnswer(topicId, isCorrect, task.question, task.id ?? null)
+
+    setPracticing(prev => ({
+      ...prev,
+      submitted: true,
+      result: { isCorrect, explanation: task.explanation, xp: saved?.xp_earned ?? 0 }
+    }))
+
+    if (isCorrect) {
+      // Обновляем локально сразу
+      setData(prev => {
+        if (!prev) return prev
+        const updated = prev.mistakes.map(m =>
+          m.topic_id === mistake.topic_id
+            ? { ...m, solved_after: true }
+            : m
+        )
+        const unsolved = updated.filter(m => !m.solved_after).length
+        return { ...prev, mistakes: updated, unsolved }
+      })
+      setTimeout(loadMistakes, 2000)
+    }
+  }
 
   const closePractice = () => {
-  setPracticing(null)
-  loadMistakes()  // перезагружаем при закрытии
-}   
+    setPracticing(null)
+    loadMistakes()
+  }
 
   if (loading) return <div style={{ padding: 40, color: 'var(--text-light)' }}>⏳ Загрузка...</div>
 
   const mistakes = data?.mistakes ?? []
   const filtered = filter === 'unsolved' ? mistakes.filter(m => !m.solved_after) : mistakes
 
-  // Группируем по предметам
   const grouped = {}
   filtered.forEach(m => {
     const key = m.subject
@@ -100,12 +99,11 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
         Разбор заданий где были ошибки — исправь их чтобы двигаться вперёд!
       </p>
 
-      {/* Статистика */}
       <div className="grid-3" style={{ marginBottom: 24 }}>
         {[
-          { icon: '❌', val: data?.total ?? 0,    label: 'Всего ошибок',    bg: '#FFF0EF' },
-          { icon: '🔄', val: data?.unsolved ?? 0, label: 'Нужно повторить', bg: '#FFF3E8' },
-          { icon: '✅', val: (data?.total ?? 0) - (data?.unsolved ?? 0), label: 'Исправлено', bg: '#EDFAF3' },
+          { icon: '❌', val: data?.total ?? 0,    label: 'Всего ошибок' },
+          { icon: '🔄', val: data?.unsolved ?? 0, label: 'Нужно повторить' },
+          { icon: '✅', val: (data?.total ?? 0) - (data?.unsolved ?? 0), label: 'Исправлено' },
         ].map((s, i) => (
           <div key={i} className="card">
             <div style={{ fontSize: 28, marginBottom: 8 }}>{s.icon}</div>
@@ -115,7 +113,6 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
         ))}
       </div>
 
-      {/* Фильтр */}
       <div style={{ display: 'flex', gap: 8, marginBottom: 20 }}>
         {[['all', 'Все ошибки'], ['unsolved', 'Нужно повторить']].map(([val, label]) => (
           <button key={val} onClick={() => setFilter(val)} style={{
@@ -170,7 +167,7 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
                     <p style={{ margin: '6px 0 0', fontSize: 14 }}>{practicing.result.explanation}</p>
                   </div>
                 )}
-                {practicing.result.isCorrect && (
+                {practicing.result.isCorrect && practicing.result.xp > 0 && (
                   <div style={{
                     background: '#FFFBE8', border: '2px solid #F4B51E',
                     borderRadius: 12, padding: '10px 18px', marginBottom: 16,
@@ -187,7 +184,8 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
                     }}>Попробовать снова</button>
                   )}
                   <button onClick={closePractice} style={{
-                    padding: '12px 24px', background: practicing.result.isCorrect ? 'var(--green)' : 'var(--bg)',
+                    padding: '12px 24px',
+                    background: practicing.result.isCorrect ? 'var(--green)' : 'var(--bg)',
                     color: practicing.result.isCorrect ? 'white' : 'var(--text)',
                     border: 'none', borderRadius: 10, fontWeight: 700, cursor: 'pointer',
                   }}>
@@ -238,7 +236,7 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
         </div>
       )}
 
-      {/* Список сгруппированный */}
+      {/* Список */}
       {Object.keys(grouped).length === 0 ? (
         <div className="card" style={{ textAlign: 'center', padding: 40 }}>
           <div style={{ fontSize: 48, marginBottom: 12 }}>🎉</div>
@@ -249,12 +247,9 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
       ) : (
         Object.entries(grouped).map(([subject, data]) => (
           <div key={subject} className="card" style={{ marginBottom: 16 }}>
-            {/* Заголовок предмета */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
               <span style={{ fontSize: 28 }}>{data.icon}</span>
-              <h3 style={{ fontFamily: 'Manrope', fontWeight: 800, fontSize: 18, margin: 0 }}>
-                {subject}
-              </h3>
+              <h3 style={{ fontFamily: 'Manrope', fontWeight: 800, fontSize: 18, margin: 0 }}>{subject}</h3>
               <span style={{
                 marginLeft: 'auto', background: 'var(--bg)',
                 borderRadius: 100, padding: '4px 12px', fontSize: 12, fontWeight: 700,
@@ -263,7 +258,6 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
               </span>
             </div>
 
-            {/* Темы */}
             {Object.entries(data.topics).map(([topic, topicMistakes]) => (
               <div key={topic} style={{ marginBottom: 12 }}>
                 <button onClick={() => setExpandedSubj(prev => ({
@@ -304,7 +298,6 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
                           </span>
                         </div>
 
-                        {/* Мой ответ vs правильный */}
                         <div style={{ display: 'flex', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
                           <span style={{
                             fontSize: 12, padding: '4px 10px', borderRadius: 8,
@@ -321,10 +314,7 @@ export default function MistakesPanel({ onOpenLesson, onRefresh }) {
                         </div>
 
                         {m.explanation && (
-                          <div style={{
-                            fontSize: 12, color: 'var(--text-light)',
-                            marginBottom: 10, lineHeight: 1.5,
-                          }}>
+                          <div style={{ fontSize: 12, color: 'var(--text-light)', marginBottom: 10, lineHeight: 1.5 }}>
                             💡 {m.explanation}
                           </div>
                         )}

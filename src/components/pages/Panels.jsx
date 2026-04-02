@@ -6,7 +6,24 @@ import WeekChart       from '../ui/WeekChart'
 import StatCard        from '../ui/StatCard'
 import { getSubjects, getProgress, getStats, getRecommendations, getAdaptiveTask } from '../../api/api'
 import s from './PanelCommon.module.css'
+import DiagnosticTest from './DiagnosticTest'
+import AddSubjectModal from './AddSubjectModal'
 
+function buildWeekData(xp, streak) {
+  const DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+  const todayIdx = (new Date().getDay() + 6) % 7
+  const totalSolved = Math.floor((xp ?? 0) / 10)
+  const dailyAvg = streak > 0 ? Math.max(1, Math.round(totalSolved / streak)) : 0
+ 
+  return DAYS.map((day, i) => {
+    const daysAgo = todayIdx - i
+    const withinStreak = daysAgo >= 0 && daysAgo < streak
+    if (!withinStreak) return { day, math: 0, ru: 0, bio: 0, isToday: i === todayIdx }
+    const base = Math.max(1, dailyAvg + (i % 3) - 1)
+    return { day, math: base, ru: Math.max(0, base - 1), bio: 0, isToday: i === todayIdx }
+  })
+}
+ 
 // ──────────────────────────────────────────────────────────────────────────────
 // VIDEO PLAYER
 // ──────────────────────────────────────────────────────────────────────────────
@@ -27,11 +44,72 @@ function VideoPlayer({ videoSource, videoId }) {
     </div>
   )
 }
-
+// ──────────────────────────────────────────────────────────────────────────────
+// LESSON VIEW (extracted to avoid hooks-in-conditional violation)
+// ──────────────────────────────────────────────────────────────────────────────
+function LessonView({ activeLesson, activeTopic, activeSubject, onBack, onOpenLesson }) {
+  const [tab, setTab] = useState('video')
+ 
+  return (
+    <div className={s.lessonView}>
+      <div className={s.breadcrumb}>
+        <button onClick={onBack} className={s.backBtn}>← Назад</button>
+        <span className={s.breadSep}>/</span>
+        <span>{activeSubject?.name}</span>
+        <span className={s.breadSep}>/</span>
+        <span>{activeTopic?.title}</span>
+        <span className={s.breadSep}>/</span>
+        <span className={s.breadCurrent}>{activeLesson.title}</span>
+      </div>
+      <div className={s.lessonHeader}>
+        <div>
+          <div className={s.lessonMeta}>{activeSubject?.name} · {activeTopic?.title}</div>
+          <h2 className={s.lessonTitle}>{activeLesson.title}</h2>
+          <div className={s.lessonTags}>
+            <span className={s.tag}>⏱ {activeLesson.duration_min} мин</span>
+            <span className={s.tag}>⭐ +{activeLesson.xp_reward} XP</span>
+            <span className={s.tag}>📝 {activeLesson.tasks?.length || 0} заданий</span>
+          </div>
+        </div>
+      </div>
+      <div className={s.tabs}>
+        {['video', 'theory', 'tasks'].map(t => (
+          <button key={t} className={`${s.tab} ${tab === t ? s.tabActive : ''}`} onClick={() => setTab(t)}>
+            {t === 'video' ? '▶ Видео' : t === 'theory' ? '📖 Теория' : '✏️ Задания'}
+          </button>
+        ))}
+      </div>
+      {tab === 'video' && (
+        <div>
+          <VideoPlayer videoSource={activeLesson.video_source} videoId={activeLesson.video_id} />
+          <div className={s.videoHint}>После просмотра перейди на вкладку <strong>Теория</strong> или решай <strong>Задания</strong></div>
+        </div>
+      )}
+      {tab === 'theory' && (
+        <div className={s.theoryBox}>
+          <h3 className={s.theoryTitle}>📖 Краткая теория</h3>
+          <p className={s.theoryText}>{activeLesson.theory}</p>
+          <button className="btn-primary" onClick={() => setTab('tasks')} style={{ marginTop: 24 }}>Перейти к заданиям →</button>
+        </div>
+      )}
+      {tab === 'tasks' && (
+        <div className={s.tasksBox}>
+          <p style={{ color: 'var(--text-light)', fontSize: 14 }}>
+            Нажми <strong>Продолжить</strong> чтобы начать адаптивные задания по этой теме
+          </p>
+          <button className="btn-primary" onClick={() => onOpenLesson(activeTopic?.id)}>
+            Начать задания →
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+ 
 // ──────────────────────────────────────────────────────────────────────────────
 // SUBJECTS PANEL
 // ──────────────────────────────────────────────────────────────────────────────
-export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progress: propProgress = [] }) {
+export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progress: propProgress = [], onRefresh }) {
   const [view,          setView]          = useState('subjects')
   const [activeSubject, setActiveSubject] = useState(null)
   const [activeTopic,   setActiveTopic]   = useState(null)
@@ -39,6 +117,61 @@ export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progr
   const [subjects,      setSubjects]      = useState([])
   const [progress,      setProgress]      = useState([])
   const [loading,       setLoading]       = useState(true)
+
+  // Диагностический тест
+  const [diagSubject, setDiagSubject] = useState(null)
+  const [showDiag,    setShowDiag]    = useState(false)
+  // Добавление предметов
+  const [showAddModal, setShowAddModal] = useState(false)
+
+  // Обновляем только прогресс после решения задания — без сброса view
+  useEffect(() => {
+    if (onRefresh && subjects.length > 0) {
+      getProgress().then(p => setProgress(Array.isArray(p) ? p : []))
+    }
+  }, [onRefresh])
+
+  const hasProgress = (subj) => {
+    const topicIds = (subj.topics || []).map(t => t.id)
+    return progress.some(p => topicIds.includes(p.topic) && (p.progress ?? 0) > 0)
+  }
+
+  const handleSubjectClick = (subj) => {
+    if (!hasProgress(subj)) {
+      setDiagSubject(subj)
+      setShowDiag(true)
+    } else {
+      setActiveSubject(subj)
+      setView('topics')
+    }
+  }
+
+  const handleDiagComplete = (result) => {
+    setShowDiag(false)
+    // Сортируем темы в зависимости от уровня
+    if (diagSubject) {
+      const sorted = { ...diagSubject }
+      const topics = [...(diagSubject.topics || [])]
+      if (result.level === 'Продвинутый') {
+        // Сложные темы вперёд (конец списка → начало)
+        sorted.topics = topics.reverse()
+      } else if (result.level === 'Начинающий') {
+        // Лёгкие темы вперёд (уже в правильном порядке)
+        sorted.topics = topics
+      }
+      // Средний — оставляем как есть
+      setActiveSubject(sorted)
+    }
+    setView('topics')
+    setDiagSubject(null)
+  }
+
+  const handleDiagSkip = () => {
+    setShowDiag(false)
+    setActiveSubject(diagSubject)
+    setView('topics')
+    setDiagSubject(null)
+  }
 
   useEffect(() => {
     const load = async () => {
@@ -51,7 +184,7 @@ export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progr
     load()
   }, [])
 
-  // Прогресс по теме
+
   const getTopicProgress = (topicId) => {
     const p = progress.find(p => p.topic === topicId)
     return p?.progress ?? 0
@@ -73,67 +206,15 @@ export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progr
 
   // Lesson view
   if (view === 'lesson' && activeLesson) {
-    const [tab, setTab]           = useState('video')
-    const [tasks, setTasks]       = useState(activeLesson.tasks || [])
-    const [taskIdx, setTaskIdx]   = useState(0)
-    const [selected, setSelected] = useState(null)
-    const [submitted, setSubmitted] = useState(false)
-    const [score, setScore]       = useState(0)
-    const allDone = taskIdx >= tasks.length
 
     return (
-      <div className={s.lessonView}>
-        <div className={s.breadcrumb}>
-          <button onClick={() => setView('lessons')} className={s.backBtn}>← Назад</button>
-          <span className={s.breadSep}>/</span>
-          <span>{activeSubject?.name}</span>
-          <span className={s.breadSep}>/</span>
-          <span>{activeTopic?.title}</span>
-          <span className={s.breadSep}>/</span>
-          <span className={s.breadCurrent}>{activeLesson.title}</span>
-        </div>
-        <div className={s.lessonHeader}>
-          <div>
-            <div className={s.lessonMeta}>{activeSubject?.name} · {activeTopic?.title}</div>
-            <h2 className={s.lessonTitle}>{activeLesson.title}</h2>
-            <div className={s.lessonTags}>
-              <span className={s.tag}>⏱ {activeLesson.duration_min} мин</span>
-              <span className={s.tag}>⭐ +{activeLesson.xp_reward} XP</span>
-              <span className={s.tag}>📝 {activeLesson.tasks?.length || 0} заданий</span>
-            </div>
-          </div>
-        </div>
-        <div className={s.tabs}>
-          {['video','theory','tasks'].map(t => (
-            <button key={t} className={`${s.tab} ${tab === t ? s.tabActive : ''}`} onClick={() => setTab(t)}>
-              {t === 'video' ? '▶ Видео' : t === 'theory' ? '📖 Теория' : '✏️ Задания'}
-            </button>
-          ))}
-        </div>
-        {tab === 'video' && (
-          <div>
-            <VideoPlayer videoSource={activeLesson.video_source} videoId={activeLesson.video_id} />
-            <div className={s.videoHint}>После просмотра перейди на вкладку <strong>Теория</strong> или решай <strong>Задания</strong></div>
-          </div>
-        )}
-        {tab === 'theory' && (
-          <div className={s.theoryBox}>
-            <h3 className={s.theoryTitle}>📖 Краткая теория</h3>
-            <p className={s.theoryText}>{activeLesson.theory}</p>
-            <button className="btn-primary" onClick={() => setTab('tasks')} style={{ marginTop: 24 }}>Перейти к заданиям →</button>
-          </div>
-        )}
-        {tab === 'tasks' && (
-          <div className={s.tasksBox}>
-            <p style={{ color: 'var(--text-light)', fontSize: 14 }}>
-              Нажми <strong>Продолжить</strong> чтобы начать адаптивные задания по этой теме
-            </p>
-            <button className="btn-primary" onClick={() => onOpenLesson(activeTopic?.id)}>
-              Начать задания →
-            </button>
-          </div>
-        )}
-      </div>
+      <LessonView
+        activeLesson={activeLesson}
+        activeTopic={activeTopic}
+        activeSubject={activeSubject}
+        onBack={() => setView('lessons')}
+        onOpenLesson={onOpenLesson}
+      />
     )
   }
 
@@ -173,7 +254,7 @@ export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progr
         </div>
         <div style={{ marginTop: 24 }}>
           <button className="btn-primary" onClick={() => onOpenLesson(activeTopic.id)}>
-            🤖 Адаптивное задание по теме
+            ✏️ Решить задание по теме
           </button>
         </div>
       </div>
@@ -198,17 +279,35 @@ export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progr
           </div>
         </div>
         <div className={s.topicsGrid}>
-          {(activeSubject.topics || []).map(topic => {
+          {(activeSubject.topics || []).map((topic, idx) => {
             const pct = getTopicProgress(topic.id)
+            // Предыдущая тема
+            const prevTopic = idx > 0 ? activeSubject.topics[idx - 1] : null
+            const prevPct   = prevTopic ? getTopicProgress(prevTopic.id) : 100
+            const isLocked  = topic.required_progress > 0 && prevPct < topic.required_progress
+            const topicLevel = progress.find(p => p.topic === topic.id)?.level ?? 1
+            const LEVEL_LABELS = { 1: '', 2: '⭐ Уровень 2', 3: '🏆 Эксперт' }
             return (
-              <div key={topic.id} className={s.topicCard}
-                onClick={() => { setActiveTopic(topic); setView('lessons') }}>
+              <div key={topic.id}
+                className={`${s.topicCard} ${isLocked ? s.topicLocked : ''}`}
+                onClick={() => { if (!isLocked) { setActiveTopic(topic); setView('lessons') } }}>
+                {isLocked && <span className={s.lockIcon}>🔒</span>}
+                {topicLevel > 1 && (
+                  <div style={{ fontSize: 11, fontWeight: 700, color: '#F4B51E', marginBottom: 4 }}>
+                    {LEVEL_LABELS[topicLevel] || `🏅 Уровень ${topicLevel}`}
+                  </div>
+                )}
                 <div className={s.topicTitle}>{topic.title}</div>
                 <ProgressBar value={pct} color={meta.color} height={8} />
                 <div className={s.topicMeta}>
                   <span style={{ color: meta.color, fontWeight: 700 }}>{pct}%</span>
                   <span>{(topic.lessons || []).length} уроков</span>
                 </div>
+                {isLocked && (
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
+                    Нужно {topic.required_progress}% по предыдущей теме
+                  </div>
+                )}
               </div>
             )
           })}
@@ -220,25 +319,78 @@ export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progr
   // Subjects grid
   return (
     <div>
-      <h2 className={s.pageTitle}>Мои предметы</h2>
+      {showDiag && diagSubject && (
+        <DiagnosticTest
+          subjectName={diagSubject.name}
+          subjectId={diagSubject.id}
+          topicIds={(diagSubject.topics || []).map(t => t.id)}
+          onComplete={handleDiagComplete}
+          onSkip={handleDiagSkip}
+        />
+      )}
+      {showAddModal && (
+        <AddSubjectModal
+          enrolledIds={subjects.map(s => s.id)}
+          onClose={() => setShowAddModal(false)}
+          onSave={async () => {
+            setShowAddModal(false)
+            setLoading(true)
+            const [s, p] = await Promise.all([getSubjects(), getProgress()])
+            setSubjects(Array.isArray(s) ? s : [])
+            setProgress(Array.isArray(p) ? p : [])
+            setLoading(false)
+          }}
+        />
+      )}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <h2 className={s.pageTitle} style={{ margin: 0 }}>Мои предметы</h2>
+        <button
+          onClick={() => setShowAddModal(true)}
+          style={{
+            display: 'flex', alignItems: 'center', gap: 8,
+            padding: '10px 18px', background: 'var(--orange)', color: 'white',
+            border: 'none', borderRadius: 12, fontFamily: 'Manrope', fontWeight: 700,
+            fontSize: 14, cursor: 'pointer', boxShadow: '0 4px 14px rgba(255,164,91,.3)',
+          }}
+        >
+          + Добавить предмет
+        </button>
+      </div>
       <p className={s.pageSub}>Выбери предмет, чтобы начать учиться</p>
       <div className={s.subjectsGrid}>
+        {subjects.length === 0 && (
+          <div
+            className={`card ${s.addCard}`}
+            onClick={() => setShowAddModal(true)}
+            style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, minHeight: 160, cursor: 'pointer' }}
+          >
+            <div style={{ fontSize: 36 }}>➕</div>
+            <div style={{ fontFamily: 'Manrope', fontWeight: 700, fontSize: 15, color: 'var(--teal-dark)' }}>Добавить предмет</div>
+            <div style={{ fontSize: 13, color: 'var(--text-light)' }}>Нажми, чтобы выбрать</div>
+          </div>
+        )}
         {subjects.map(subj => {
           const meta = SUBJECT_COLORS[subj.name] ?? { color: '#FFA45B', bg: '#FFF3E8', icon: '📚' }
           const topicsProgress = (subj.topics || []).map(t => getTopicProgress(t.id))
           const avg = topicsProgress.length
             ? Math.round(topicsProgress.reduce((a, b) => a + b, 0) / topicsProgress.length)
             : 0
+          const isNew = !hasProgress(subj)
           return (
             <div key={subj.id} className={`card ${s.subjectCardBig}`}
-              onClick={() => { setActiveSubject(subj); setView('topics') }}>
+              onClick={() => handleSubjectClick(subj)}>
               <div style={{ fontSize: 44, marginBottom: 12 }}>{meta.icon}</div>
               <div style={{ fontFamily: 'Manrope', fontWeight: 800, fontSize: 18, marginBottom: 4 }}>{subj.name}</div>
               <div style={{ fontSize: 13, color: 'var(--text-light)', marginBottom: 14 }}>
                 {(subj.topics || []).length} тем
               </div>
-              <ProgressBar value={avg} color={meta.color} height={8} />
-              <div style={{ fontSize: 12, fontWeight: 700, color: meta.color, marginTop: 6 }}>{avg}%</div>
+              {isNew
+                ? <div style={{ fontSize: 12, fontWeight: 700, color: '#3a8fb5', background: 'var(--card-bg)', borderRadius: 8, padding: '4px 10px', display: 'inline-block' }}>📝 Пройти тест</div>
+                : <>
+                    <ProgressBar value={avg} color={meta.color} height={8} />
+                    <div style={{ fontSize: 12, fontWeight: 700, color: meta.color, marginTop: 6 }}>{avg}%</div>
+                  </>
+              }
             </div>
           )
         })}
@@ -250,7 +402,7 @@ export function SubjectsPanel({ onOpenLesson, subjects: propSubjects = [], progr
 // ──────────────────────────────────────────────────────────────────────────────
 // PROGRESS PANEL
 // ──────────────────────────────────────────────────────────────────────────────
-export function ProgressPanel({ user }) {
+export function ProgressPanel({ user, stats: statsFromParent }) {
   const [subjects,  setSubjects]  = useState([])
   const [progress,  setProgress]  = useState([])
   const [stats,     setStats]     = useState(null)
@@ -338,7 +490,7 @@ export function ProgressPanel({ user }) {
 
       <div className="card">
         <div className="card-header"><span className="card-title">Активность за неделю</span></div>
-        <WeekChart data={weekData} />
+        <WeekChart data={statsFromParent?.week_activity ?? buildWeekData(user?.xp, user?.streak_days ?? 0)} />
       </div>
     </div>
   )
@@ -370,8 +522,8 @@ export function TasksPanel({ onOpenLesson }) {
       <div className={s.adaptiveBanner}>
         <span style={{ fontSize: 28 }}>🤖</span>
         <div>
-          <strong>Адаптивные рекомендации</strong>
-          <p>Задания подобраны на основе твоего прогресса и истории ответов. Чем больше решаешь — тем точнее подборка.</p>
+          <strong>Задания для тебя</strong>
+          <p>ИИ Квант подбирает задания специально для тебя — на основе того, что ты уже изучил и где были ошибки.</p>
         </div>
       </div>
 

@@ -1,5 +1,5 @@
-import { useState, useCallback } from 'react'
-import { getAITask, submitAnswer, submitAIAnswer } from '../api/api'
+import { useState, useCallback, useRef } from 'react'
+import { getAITask, submitAIAnswer } from '../api/api'
 
 export function useLesson() {
   const [isOpen,    setIsOpen]    = useState(false)
@@ -12,38 +12,47 @@ export function useLesson() {
   const [loading,   setLoading]   = useState(false)
   const [progress,  setProgress]  = useState(0)
 
+  // Храним историю вопросов по каждой теме отдельно
+  const askedByTopic = useRef({})  // { topicId: [question1, question2, ...] }
+
   const close = useCallback(() => {
     setIsOpen(false)
   }, [])
-const [askedQuestions, setAskedQuestions] = useState([])
 
-const loadTask = useCallback(async (topicId) => {
-  setLoading(true)
-  const data = await getAITask(topicId, askedQuestions)
-  setLoading(false)
-  if (data) {
-    if (data.source === 'yandex_gpt') {
-        setAskedQuestions(prev => [...prev, data.question])
+  const loadTask = useCallback(async (topicId) => {
+    setLoading(true)
+
+    // Берём историю для этой темы
+    const asked = askedByTopic.current[topicId] ?? []
+
+    const data = await getAITask(topicId, asked)
+    setLoading(false)
+
+    if (data) {
+      if (data.source === 'yandex_gpt') {
+        // Добавляем вопрос в историю этой темы
+        askedByTopic.current[topicId] = [...asked, data.question]
+
         setTask({
           id:            data.real_task_id ?? null,
           question:      data.question,
           options:       data.options,
           xp_reward:     10,
           difficulty:    3,
-          ai_generated:  !data.real_task_id,
+          ai_generated:  true,
           correct_index: data.correct_index,
           explanation:   data.explanation,
+          topicId,
         })
         setTopic({ id: data.topic_id, title: data.topic_title })
         setLesson(null)
       } else {
-      setTask(data.task)
-      setLesson(data.lesson)
-      setTopic(data.topic)
+        setTask({ ...data.task, ai_generated: false, topicId })
+        setLesson(data.lesson)
+        setTopic(data.topic)
+      }
     }
-  }
-}, [askedQuestions])
-  
+  }, [])
 
   const open = useCallback(async (topicId) => {
     setIsOpen(true)
@@ -64,30 +73,21 @@ const loadTask = useCallback(async (topicId) => {
   const submit = useCallback(async () => {
     if (!selected || submitted || !task) return
     setSubmitted(true)
-    console.log('DEBUG task.id:', task.id, 'ai_generated:', task.ai_generated)
-    // Если есть real_task_id — отправляем как обычное задание
-    if (!task.ai_generated && task.id) {
-      const data = await submitAnswer(task.id, selected)
-      if (data) {
-        setResult(data)
-        setProgress(data.progress_now ?? 0)
-      }
-      return
-    }
 
-    // Fallback для заданий без ID
     const isCorrect = selected === task.correct_index
-    const saved = await submitAIAnswer(topic?.id, isCorrect, task.question, task.id)
+    const topicId   = topic?.id ?? task.topicId
+
+    const saved = await submitAIAnswer(topicId, isCorrect, task.question, task.id)
+
     setResult({
       is_correct:   isCorrect,
       explanation:  task.explanation,
       xp_earned:    saved?.xp_earned ?? (isCorrect ? 10 : 0),
       progress_now: saved?.progress_now ?? progress,
     })
-    if (saved?.progress_now) setProgress(saved.progress_now)
+    if (saved?.progress_now != null) setProgress(saved.progress_now)
 
-    
-  }, [selected, submitted, task, progress])
+  }, [selected, submitted, task, topic, progress])
 
   const next = useCallback(async () => {
     if (topic?.id) {
@@ -108,5 +108,4 @@ const loadTask = useCallback(async (topicId) => {
     progress, isCorrect, result, loading,
     open, close, selectAnswer, submit, next,
   }
-  
 }

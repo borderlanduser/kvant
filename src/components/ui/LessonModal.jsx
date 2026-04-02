@@ -58,7 +58,7 @@ export default function LessonModal({
              </div>
 
             <div className={styles.answersGrid}>
-              {Object.entries(task.options).map(([key, text]) => (
+              {Object.entries(task.options ?? {}).map(([key, text]) => (
                 <button
                   key={key}
                   className={`${styles.answerBtn} ${selected === key ? styles.selected : ''}`}
@@ -114,6 +114,24 @@ export default function LessonModal({
                 </strong>
                 <p style={{ margin: '6px 0 0', fontSize: 14, color: 'var(--text)' }}>
                   {result.explanation}
+                </p>
+              </div>
+            )}
+
+            {/* Повышение уровня */}
+            {result?.level_up && (
+              <div style={{
+                background: 'linear-gradient(135deg, #FFFBE8, #FFF3E8)',
+                border: '2px solid #F4B51E',
+                borderRadius: 12, padding: '16px 18px',
+                marginBottom: 16, textAlign: 'center',
+              }}>
+                <div style={{ fontSize: 36, marginBottom: 6 }}>🏆</div>
+                <div style={{ fontFamily: 'Manrope', fontWeight: 800, fontSize: 18, color: '#F4B51E' }}>
+                  Уровень {result.level} разблокирован!
+                </div>
+                <p style={{ fontSize: 13, color: 'var(--text-light)', margin: '4px 0 0' }}>
+                  Тема освоена! Теперь задания станут сложнее 🚀
                 </p>
               </div>
             )}

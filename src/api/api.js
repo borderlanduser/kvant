@@ -187,7 +187,17 @@ export const getChildProgress = async (childId) => {
 export const addChild = async (username) => {
   const res = await request('/users/add-child/', {
     method: 'POST',
-    body: JSON.stringify({ username }),
+    body: JSON.stringify({ invite_code: username }),
   });
   return { ok: res.ok, data: await res.json() };
+};
+// ── INVITE CODE ───────────────────────────────────
+export const getInviteCode = async () => {
+  const res = await request('/users/invite-code/');
+  return res.ok ? res.json() : null;
+};
+
+export const regenerateInviteCode = async () => {
+  const res = await request('/users/invite-code/regenerate/', { method: 'POST' });
+  return res.ok ? res.json() : null;
 };

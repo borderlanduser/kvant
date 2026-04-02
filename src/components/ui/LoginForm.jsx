@@ -3,7 +3,7 @@ import { login, register } from '../../api/api';
 
 export default function LoginForm({ onSuccess }) {
   const [mode, setMode]       = useState('login');
-  const [form, setForm]       = useState({ username: '', password: '', email: '', role: 'student' });
+  const [form, setForm]       = useState({ username: '', password: '', email: '', role: 'student', grade: '5' });
   const [error, setError]     = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -22,6 +22,7 @@ export default function LoginForm({ onSuccess }) {
         password2: form.password,
         email:     form.email,
         role:      form.role,
+        grade:     form.role === 'student' ? parseInt(form.grade) : null,
       });
     }
     setLoading(false);
@@ -55,6 +56,15 @@ export default function LoginForm({ onSuccess }) {
             <option value="student">👨‍🎓 Я ученик</option>
             <option value="parent">👨‍👧 Я родитель</option>
           </select>
+
+          {form.role === 'student' && (
+            <select name="grade" value={form.grade} onChange={handle}
+              style={{ ...inputStyle, cursor: 'pointer', background: 'white' }}>
+              {[5,6,7,8,9].map(g => (
+                <option key={g} value={g}>{g} класс</option>
+              ))}
+            </select>
+          )}
         </>
       )}
 
