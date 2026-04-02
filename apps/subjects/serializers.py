@@ -51,7 +51,7 @@ class LessonListSerializer(serializers.ModelSerializer):
 
 
 class TopicSerializer(serializers.ModelSerializer):
-    lessons      = LessonListSerializer(many=True, read_only=True)
+    lessons      = LessonSerializer(many=True, read_only=True)
     lessons_count = serializers.SerializerMethodField()
 
     class Meta:

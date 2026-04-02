@@ -10,8 +10,9 @@ from .serializers import (
     DailyActivitySerializer, StudentStatsSerializer,
 )
 from .services import ProgressService
-from rest_framework.decorators import api_view, permission_classes
-from apps.progress.models import UserSubjectProgress
+
+
+
 class MyProgressView(generics.ListAPIView):
     """GET /api/progress/ — весь прогресс текущего ученика."""
     serializer_class = TopicProgressSerializer
@@ -59,15 +60,40 @@ class SubmitAnswerView(views.APIView):
 class StatsView(views.APIView):
     """GET /api/progress/stats/ — сводная статистика ученика."""
     def get(self, request):
-        user = request.user
+        from datetime import date, timedelta
+        user     = request.user
         attempts = TaskAttempt.objects.filter(user=user)
         total    = attempts.count()
         correct  = attempts.filter(is_correct=True).count()
         accuracy = round(correct / total * 100, 1) if total else 0
 
-        # Активность за последние 7 дней
-        from datetime import date, timedelta
-        week_start = date.today() - timedelta(days=6)
+        # Последние 7 дней (включая сегодня)
+        today      = date.today()
+        week_start = today - timedelta(days=6)
+
+        DAYS_RU = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
+
+        activity_qs = DailyActivity.objects.filter(
+            user=user,
+            date__gte=week_start,
+            date__lte=today,
+        )
+        activity_map = {a.date: a for a in activity_qs}
+
+        week_activity = []
+        for i in range(7):
+            day_date = week_start + timedelta(days=i)
+            act = activity_map.get(day_date)
+            weekday = day_date.weekday()  # 0=Пн, 6=Вс
+            week_activity.append({
+                'day':             DAYS_RU[weekday],
+                'weekday':         weekday,
+                'date':            str(day_date),
+                'tasks_completed': act.tasks_completed if act else 0,
+                'xp_earned':       act.xp_earned if act else 0,
+                'is_today':        day_date == today,
+            })
+
         weekly = DailyActivity.objects.filter(user=user, date__gte=week_start)
 
         data = {
@@ -77,7 +103,11 @@ class StatsView(views.APIView):
             'accuracy_percent': accuracy,
             'weekly_activity':  weekly,
         }
-        return response.Response(StudentStatsSerializer(data).data)
+        ser = StudentStatsSerializer(data)
+        result = ser.data
+        result['week_activity'] = week_activity
+        result['accuracy']      = accuracy
+        return response.Response(result)
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def my_mistakes(request):

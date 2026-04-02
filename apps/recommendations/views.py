@@ -13,13 +13,40 @@ from apps.progress.models import UserSubjectProgress, TaskAttempt, DailyActivity
 from ml.recommender import AdaptiveRecommender, TopicFeatures
 from .yandex_generator import generate_task as yandex_generate
 from apps.subjects.models import Task as SubjectTask
+
+
+def _db_task_response(user, topic):
+    """Возвращает адаптивное задание из БД (fallback для YandexGPT)."""
+    correct_ids = set(TaskAttempt.objects.filter(user=user, is_correct=True).values_list('task_id', flat=True))
+    wrong_ids   = set(TaskAttempt.objects.filter(user=user, is_correct=False).values_list('task_id', flat=True))
+    all_tasks   = list(Task.objects.filter(lesson__topic=topic).select_related('lesson'))
+
+    if not all_tasks:
+        return response.Response({'error': 'Нет заданий по этой теме'}, status=404)
+
+    repeat = [t for t in all_tasks if t.id in wrong_ids]
+    new    = [t for t in all_tasks if t.id not in correct_ids and t.id not in wrong_ids]
+    done   = [t for t in all_tasks if t.id in correct_ids]
+    task   = (repeat or new or done)[0]
+    lesson = task.lesson
+
+    return response.Response({
+        'question':      task.question,
+        'options':       {'a': task.answer_a, 'b': task.answer_b, 'c': task.answer_c, 'd': task.answer_d},
+        'correct_index': task.correct,
+        'explanation':   task.explanation,
+        'hint':          '',
+        'real_task_id':  task.id,
+        'topic_id':      topic.id,
+        'topic_title':   topic.title,
+        'source':        'database',
+    })
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def generate_ai_task(request):
-    """
-    GET /api/recommendations/ai-task/?topic_id=1
-    Генерирует уникальное задание через YandexGPT.
-    """
+    """GET /api/recommendations/ai-task/?topic_id=1"""
     topic_id = request.query_params.get('topic_id')
     if not topic_id:
         return response.Response({'error': 'topic_id обязателен'}, status=400)
@@ -32,10 +59,17 @@ def generate_ai_task(request):
     try:
         prog = UserSubjectProgress.objects.get(user=request.user, topic=topic)
         progress_pct = prog.progress
+        topic_level  = prog.level
     except UserSubjectProgress.DoesNotExist:
         progress_pct = 0
+        topic_level  = 1
 
-    if progress_pct < 40:
+    # Тип задания зависит от прогресса И уровня
+    if topic_level >= 3:
+        rec_type = 'HARD'
+    elif topic_level == 2:
+        rec_type = 'NEW' if progress_pct < 60 else 'HARD'
+    elif progress_pct < 40:
         rec_type = 'REPEAT'
     elif progress_pct >= 80:
         rec_type = 'HARD'
@@ -76,8 +110,10 @@ def generate_ai_task(request):
         task_data['source']      = 'yandex_gpt'
         return response.Response(task_data)
 
-    except Exception as e:
-        return response.Response({'error': str(e)}, status=500)
+    except Exception:
+        return _db_task_response(request.user, topic)
+
+
 class RecommendationsView(views.APIView):
     """GET /api/recommendations/ — персональные рекомендации."""
     permission_classes = [IsAuthenticated]
@@ -122,7 +158,6 @@ class RecommendationsView(views.APIView):
 
         result = []
         for r in recs:
-            # Добавляем видео урока к рекомендации
             try:
                 lesson = Lesson.objects.get(id=r.lesson_id)
                 video_url = lesson.video_embed_url
@@ -150,11 +185,7 @@ class RecommendationsView(views.APIView):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def get_adaptive_task(request):
-    """
-    GET /api/recommendations/task/?topic_id=1
-    Возвращает адаптивное задание для темы.
-    Алгоритм выбирает задание на основе истории ошибок ученика.
-    """
+    """GET /api/recommendations/task/?topic_id=1"""
     topic_id = request.query_params.get('topic_id')
     if not topic_id:
         return response.Response({'error': 'topic_id обязателен'}, status=400)
@@ -166,88 +197,47 @@ def get_adaptive_task(request):
     except Topic.DoesNotExist:
         return response.Response({'error': 'Тема не найдена'}, status=404)
 
-    # Задания которые ученик уже решал правильно
-    correct_task_ids = set(
-        TaskAttempt.objects.filter(user=user, is_correct=True)
-        .values_list('task_id', flat=True)
-    )
-
-    # Задания где ученик ошибался (нужно повторить)
-    wrong_task_ids = set(
-        TaskAttempt.objects.filter(user=user, is_correct=False)
-        .values_list('task_id', flat=True)
-    )
-
-    # Все задания темы
+    correct_task_ids = set(TaskAttempt.objects.filter(user=user, is_correct=True).values_list('task_id', flat=True))
+    wrong_task_ids   = set(TaskAttempt.objects.filter(user=user, is_correct=False).values_list('task_id', flat=True))
     all_tasks = Task.objects.filter(lesson__topic=topic).select_related('lesson')
 
     if not all_tasks.exists():
         return response.Response({'error': 'Нет заданий по этой теме'}, status=404)
 
-    # Приоритет выбора задания:
-    # 1. Задания где были ошибки (повторить)
-    # 2. Новые задания (ещё не решались)
-    # 3. Уже решённые (если больше нечего)
     repeat_tasks = [t for t in all_tasks if t.id in wrong_task_ids]
     new_tasks    = [t for t in all_tasks if t.id not in correct_task_ids and t.id not in wrong_task_ids]
     done_tasks   = [t for t in all_tasks if t.id in correct_task_ids]
 
     if repeat_tasks:
-        task = repeat_tasks[0]
-        task_source = 'repeat'
+        task = repeat_tasks[0]; task_source = 'repeat'
     elif new_tasks:
-        task = new_tasks[0]
-        task_source = 'new'
+        task = new_tasks[0];    task_source = 'new'
     else:
-        task = done_tasks[0]
-        task_source = 'review'
+        task = done_tasks[0];   task_source = 'review'
 
-    # Видео урока для этого задания
     lesson = task.lesson
-    video_url = lesson.video_embed_url
 
     return response.Response({
         'task': {
-            'id':          task.id,
-            'question':    task.question,
-            'options': {
-                'a': task.answer_a,
-                'b': task.answer_b,
-                'c': task.answer_c,
-                'd': task.answer_d,
-            },
-            'xp_reward':   lesson.xp_reward,
-            'difficulty':  lesson.difficulty,
+            'id': task.id, 'question': task.question,
+            'options': {'a': task.answer_a, 'b': task.answer_b, 'c': task.answer_c, 'd': task.answer_d},
+            'xp_reward': lesson.xp_reward, 'difficulty': lesson.difficulty,
         },
-        'lesson': {
-            'id':        lesson.id,
-            'title':     lesson.title,
-            'theory':    lesson.theory,
-            'video_url': video_url,
-        },
-        'topic': {
-            'id':    topic.id,
-            'title': topic.title,
-        },
-        'task_source': task_source,  # repeat | new | review
-        'reason': {
-            'repeat': '⚠️ Ты ошибался в этом задании — давай повторим!',
-            'new':    '🆕 Новое задание по этой теме',
-            'review': '🔄 Повторение — мать учения!',
-        }[task_source],
+        'lesson': {'id': lesson.id, 'title': lesson.title, 'theory': lesson.theory, 'video_url': lesson.video_embed_url},
+        'topic':  {'id': topic.id, 'title': topic.title},
+        'task_source': task_source,
+        'reason': {'repeat': '⚠️ Повторим ошибку!', 'new': '🆕 Новое задание', 'review': '🔄 Повторение'}[task_source],
     })
+
 
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def submit_ai_answer(request):
-    """
-    POST /api/recommendations/submit-ai/
-    Сохраняет результат задания от YandexGPT в БД.
-    """
+    """POST /api/recommendations/submit-ai/"""
     topic_id   = request.data.get('topic_id')
     is_correct = request.data.get('is_correct', False)
     question   = request.data.get('question', '')
-    task_id = request.data.get('task_id')
+    task_id    = request.data.get('task_id')
 
     if not topic_id:
         return response.Response({'error': 'topic_id обязателен'}, status=400)
@@ -258,77 +248,77 @@ def submit_ai_answer(request):
         return response.Response({'error': 'Тема не найдена'}, status=404)
 
     user    = request.user
-    subject = topic.subject
     xp_earn = 10 if is_correct else 0
 
     # Обновляем прогресс по теме
     prog, _ = UserSubjectProgress.objects.get_or_create(
-        user=user, topic=topic, defaults={'progress': 0}
+        user=user, topic=topic, defaults={'progress': 0, 'level': 1}
     )
+    level_up = False
     if is_correct:
         prog.progress = min(100, prog.progress + 5)
+        # Если достигли 100% — повышаем уровень и сбрасываем прогресс
+        if prog.progress >= 100:
+            prog.level    = prog.level + 1
+            prog.progress = 0
+            level_up      = True
+            xp_earn       = 30  # бонус за уровень
     else:
         prog.progress = max(0, prog.progress - 2)
     prog.last_studied = timezone.now()
     prog.save()
 
-    # Обновляем XP
+    # Начисляем XP только за правильный ответ
     if is_correct:
         user.xp += xp_earn
         user.save(update_fields=['xp'])
 
-    # Обновляем streak
+    # Дневная активность — считаем ТОЛЬКО правильные ответы
     today = timezone.now().date()
     daily, created = DailyActivity.objects.get_or_create(
         user=user, date=today, defaults={'tasks_completed': 0, 'xp_earned': 0}
     )
-    daily.tasks_completed += 1
     if is_correct:
+        daily.tasks_completed += 1
         daily.xp_earned += xp_earn
-    daily.save()
+        daily.save()
 
-    # Обновляем streak_days
-    yesterday = today - timezone.timedelta(days=1)
-    had_yesterday = DailyActivity.objects.filter(
-        user=user, date=yesterday, tasks_completed__gt=0
-    ).exists()
-
-    if created:  # первый раз сегодня
-        if had_yesterday:
-            user.streak_days = (user.streak_days or 0) + 1
-        else:
-            user.streak_days = 1
+    # Обновляем streak только при первом правильном ответе за день
+    if is_correct and created:
+        yesterday = today - timezone.timedelta(days=1)
+        had_yesterday = DailyActivity.objects.filter(
+            user=user, date=yesterday, tasks_completed__gt=0
+        ).exists()
+        user.streak_days = (user.streak_days or 0) + 1 if had_yesterday else 1
         user.save(update_fields=['streak_days'])
 
-    # Сохраняем попытку в БД чтобы ошибки попадали в "Мои ошибки"
+    # Сохраняем попытку для "Мои ошибки"
     if task_id:
         try:
-            from apps.subjects.models import Task as SubjectTask
             task_obj = SubjectTask.objects.get(id=task_id)
             TaskAttempt.objects.create(
-                user=user,
-                task=task_obj,
+                user=user, task=task_obj,
                 answer=task_obj.correct if is_correct else 'b',
-                is_correct=is_correct,
-                time_spent=0,
+                is_correct=is_correct, time_spent=0,
             )
         except Exception:
             pass
+
     return response.Response({
         'is_correct':   is_correct,
         'xp_earned':    xp_earn,
         'progress_now': prog.progress,
+        'level':        prog.level,
+        'level_up':     level_up,
         'streak':       user.streak_days,
         'total_xp':     user.xp,
     })
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def submit_answer(request):
-    """
-    POST /api/recommendations/submit/
-    Принимает ответ, сохраняет попытку, обновляет прогресс.
-    Возвращает: правильно/нет + объяснение + видео если ошибка.
-    """
+    """POST /api/recommendations/submit/"""
     task_id    = request.data.get('task_id')
     answer     = request.data.get('answer', '').lower()
     time_spent = request.data.get('time_spent', 0)
@@ -344,58 +334,48 @@ def submit_answer(request):
     user       = request.user
     is_correct = (answer == task.correct)
 
-    # Сохраняем попытку
     TaskAttempt.objects.create(
-        user       = user,
-        task       = task,
-        answer     = answer,
-        is_correct = is_correct,
-        time_spent = time_spent,
+        user=user, task=task, answer=answer,
+        is_correct=is_correct, time_spent=time_spent,
     )
 
-    # Обновляем прогресс и XP
     topic   = task.lesson.topic
     subject = topic.subject
-
-    prog, _ = UserSubjectProgress.objects.get_or_create(
-        user=user, topic=topic,
-        defaults={'progress': 0}
-    )
+    prog, _ = UserSubjectProgress.objects.get_or_create(user=user, topic=topic, defaults={'progress': 0})
 
     if is_correct:
-        prog.progress    = min(100, prog.progress + 5)
+        prog.progress     = min(100, prog.progress + 5)
         prog.last_studied = timezone.now()
         prog.save()
         user.xp += task.lesson.xp_reward
         user.save(update_fields=['xp'])
     else:
-        # При ошибке — чуть снижаем прогресс
         prog.progress = max(0, prog.progress - 2)
         prog.last_studied = timezone.now()
         prog.save()
 
-    # Обновляем DailyActivity
+    # Дневная активность — только правильные
     today = timezone.now().date()
-    daily, _ = DailyActivity.objects.get_or_create(user=user, date=today)
-    daily.tasks_completed += 1
+    daily, _ = DailyActivity.objects.get_or_create(
+        user=user, date=today, defaults={'tasks_completed': 0, 'xp_earned': 0}
+    )
     if is_correct:
+        daily.tasks_completed += 1
         daily.xp_earned += task.lesson.xp_reward
-    daily.save()
+        daily.save()
 
-    # Формируем ответ
     result = {
-        'is_correct':    is_correct,
+        'is_correct':     is_correct,
         'correct_answer': task.correct,
-        'explanation':   task.explanation,
-        'xp_earned':     task.lesson.xp_reward if is_correct else 0,
-        'progress_now':  prog.progress,
+        'explanation':    task.explanation,
+        'xp_earned':      task.lesson.xp_reward if is_correct else 0,
+        'progress_now':   prog.progress,
     }
 
-    # Если ошибка — добавляем видео по теме для изучения
     if not is_correct:
         lesson = task.lesson
         result['error_help'] = {
-            'message':   f'Не расстраивайся! Посмотри урок «{lesson.title}» — там всё объясняется.',
+            'message':   f'Посмотри урок «{lesson.title}» — там всё объясняется.',
             'video_url': lesson.video_embed_url,
             'theory':    lesson.theory,
             'topic':     topic.title,

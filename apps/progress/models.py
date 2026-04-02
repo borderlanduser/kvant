@@ -1,10 +1,5 @@
 """
 apps/progress/models.py
-
-Отслеживает прогресс ученика:
-  UserSubjectProgress — % освоения темы
-  TaskAttempt         — каждая попытка ответить на задание
-  DailyActivity       — факт занятий за день (для серий)
 """
 from django.db import models
 from django.conf import settings
@@ -15,7 +10,7 @@ class UserSubjectProgress(models.Model):
     user     = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='progress')
     topic    = models.ForeignKey('subjects.Topic', on_delete=models.CASCADE)
     progress = models.PositiveSmallIntegerField(default=0, help_text='0–100%')
-    # Дата последнего занятия по теме — используется алгоритмом spaced repetition
+    level    = models.PositiveSmallIntegerField(default=1, verbose_name='Уровень', help_text='1=базовый, 2=продвинутый, 3=эксперт')
     last_studied = models.DateTimeField(null=True, blank=True)
 
     class Meta:
@@ -24,7 +19,7 @@ class UserSubjectProgress(models.Model):
         verbose_name_plural = 'Прогресс по темам'
 
     def __str__(self):
-        return f'{self.user} · {self.topic.title} · {self.progress}%'
+        return f'{self.user} · {self.topic.title} · Ур.{self.level} {self.progress}%'
 
 
 class TaskAttempt(models.Model):
@@ -48,8 +43,8 @@ class TaskAttempt(models.Model):
 
 class DailyActivity(models.Model):
     """Факт занятий за конкретный день (для подсчёта серий)."""
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='daily_activity')
-    date = models.DateField()
+    user            = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='daily_activity')
+    date            = models.DateField()
     tasks_completed = models.PositiveSmallIntegerField(default=0)
     xp_earned       = models.PositiveSmallIntegerField(default=0)
 

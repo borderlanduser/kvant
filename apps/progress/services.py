@@ -6,7 +6,7 @@ ProgressService — бизнес-логика обновления прогре�
 """
 from django.utils import timezone
 from django.db import transaction
-from datetime import date
+from datetime import date, timedelta
 
 from .models import UserSubjectProgress, DailyActivity
 
@@ -37,29 +37,29 @@ class ProgressService:
             progress_obj.last_studied = timezone.now()
             progress_obj.save()
 
-        # 2. Начислить XP
-        user.xp += xp
-        user.last_activity = date.today()
-
         # 3. Обновить серию дней
         today = date.today()
-        yesterday = today.replace(day=today.day - 1) if today.day > 1 else today
+        yesterday = today - timedelta(days=1)
 
-        if user.last_activity == yesterday or user.last_activity == today:
-            if user.last_activity != today:
-                user.streak_days += 1
-        else:
-            user.streak_days = 1  # серия прервана
-
-        user.save(update_fields=['xp', 'streak_days', 'last_activity'])
-
-        # 4. Записать дневную активность
-        activity, _ = DailyActivity.objects.get_or_create(
+        activity, created = DailyActivity.objects.get_or_create(
             user=user, date=today,
             defaults={'tasks_completed': 0, 'xp_earned': 0}
         )
         activity.tasks_completed += 1
-        activity.xp_earned       += xp
+        activity.xp_earned += xp
         activity.save()
+
+        # Обновляем streak только если первый раз сегодня
+        if created:
+            had_yesterday = DailyActivity.objects.filter(
+                user=user, date=yesterday, tasks_completed__gt=0
+            ).exists()
+            if had_yesterday:
+                user.streak_days = (user.streak_days or 0) + 1
+            else:
+                user.streak_days = 1
+            user.save(update_fields=['xp', 'streak_days', 'last_activity'])
+        else:
+            user.save(update_fields=['xp', 'last_activity'])
 
         return xp

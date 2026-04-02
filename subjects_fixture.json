@@ -1,0 +1,112 @@
+[
+  {
+    "model": "subjects.subject",
+    "pk": 1,
+    "fields": {
+      "slug": "matematika",
+      "name": "Математика",
+      "icon": "🔢",
+      "color": "#FFA45B",
+      "order": 1
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 2,
+    "fields": {
+      "slug": "russkiy-yazyk",
+      "name": "Русский язык",
+      "icon": "📖",
+      "color": "#91D9F2",
+      "order": 2
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 3,
+    "fields": {
+      "slug": "biologiya",
+      "name": "Биология",
+      "icon": "🔬",
+      "color": "#51C878",
+      "order": 3
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 4,
+    "fields": {
+      "slug": "fizika",
+      "name": "Физика",
+      "icon": "⚡",
+      "color": "#F4B51E",
+      "order": 4
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 5,
+    "fields": {
+      "slug": "istoriya",
+      "name": "История",
+      "icon": "🏛️",
+      "color": "#A29BFE",
+      "order": 5
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 6,
+    "fields": {
+      "slug": "angliyskiy",
+      "name": "Английский",
+      "icon": "🇬🇧",
+      "color": "#6C5CE7",
+      "order": 6
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 7,
+    "fields": {
+      "slug": "geografiya",
+      "name": "География",
+      "icon": "🌍",
+      "color": "#74B9FF",
+      "order": 7
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 8,
+    "fields": {
+      "slug": "himiya",
+      "name": "Химия",
+      "icon": "⚗️",
+      "color": "#FD79A8",
+      "order": 8
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 9,
+    "fields": {
+      "slug": "informatika",
+      "name": "Информатика",
+      "icon": "💻",
+      "color": "#00B894",
+      "order": 9
+    }
+  },
+  {
+    "model": "subjects.subject",
+    "pk": 10,
+    "fields": {
+      "slug": "literatura",
+      "name": "Литература",
+      "icon": "📝",
+      "color": "#E17055",
+      "order": 10
+    }
+  }
+]

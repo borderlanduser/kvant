@@ -1,11 +1,15 @@
 """
 apps/users/models.py
-
-Кастомная модель пользователя.
-Роли: student (ученик) и parent (родитель).
 """
 from django.contrib.auth.models import AbstractUser
 from django.db import models
+import random
+import string
+
+
+def generate_invite_code():
+    """Генерирует уникальный 6-значный код приглашения."""
+    return ''.join(random.choices(string.digits, k=6))
 
 
 class User(AbstractUser):
@@ -15,18 +19,32 @@ class User(AbstractUser):
 
     role  = models.CharField(max_length=10, choices=Role.choices, default=Role.STUDENT)
     grade = models.PositiveSmallIntegerField(null=True, blank=True, verbose_name='Класс')
-    # Родитель может наблюдать за несколькими детьми
     children = models.ManyToManyField(
         'self', symmetrical=False, blank=True,
         related_name='parents', verbose_name='Дети'
     )
-    streak_days = models.PositiveIntegerField(default=0, verbose_name='Серия дней')
-    xp          = models.PositiveIntegerField(default=0,  verbose_name='Очки опыта')
+    streak_days   = models.PositiveIntegerField(default=0, verbose_name='Серия дней')
+    xp            = models.PositiveIntegerField(default=0, verbose_name='Очки опыта')
     last_activity = models.DateField(null=True, blank=True)
+    # Код приглашения для родителя
+    invite_code   = models.CharField(
+        max_length=6, unique=True, blank=True,
+        verbose_name='Код приглашения',
+        help_text='6-значный код для добавления родителем'
+    )
 
     class Meta:
         verbose_name        = 'Пользователь'
         verbose_name_plural = 'Пользователи'
+
+    def save(self, *args, **kwargs):
+        # Генерируем код при создании если его нет
+        if not self.invite_code:
+            code = generate_invite_code()
+            while User.objects.filter(invite_code=code).exists():
+                code = generate_invite_code()
+            self.invite_code = code
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f'{self.get_full_name() or self.username} ({self.get_role_display()})'
