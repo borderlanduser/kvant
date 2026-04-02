@@ -145,8 +145,8 @@ export default function LandingPage() {
       {/* ── FOOTER ── */}
       <footer className={styles.footer}>
         <span className={styles.footerLogo}>🤖 Квант</span>
-        <span>© 2024 Квант — умный репетитор для каждого школьника</span>
-        <span>Дипломный проект · Data Science</span>
+        <span>© 2026 Квант — умный репетитор для каждого школьника</span>
+        
       </footer>
     </>
   )

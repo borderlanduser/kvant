@@ -1,27 +1,36 @@
 import LessonModal from '../components/ui/LessonModal'
-import { LESSON_QUESTION } from '../data/mockData'
 
-/**
- * Container: LessonModalContainer
- * Связывает хук useLesson (логика) с LessonModal (UI).
- * Сам не рендерит ничего визуального.
- */
-export default function LessonModalContainer({ lessonState }) {
-  const { isOpen, selected, submitted, progress, isCorrect,
+export default function LessonModalContainer({ lessonState, onComplete }) {
+  const { isOpen, task, lesson, topic, selected, submitted,
+          progress, isCorrect, result, loading,
           close, selectAnswer, submit, next } = lessonState
+
+  const handleClose = () => {
+    close()
+    onComplete?.()  // обновляем только при закрытии
+  }
+
+  const handleNext = () => {
+    next()
+    // НЕ вызываем onComplete здесь — только при закрытии
+  }
 
   return (
     <LessonModal
       isOpen={isOpen}
-      question={LESSON_QUESTION}
+      loading={loading}
+      task={task}
+      lesson={lesson}
+      topic={topic}
       selected={selected}
       submitted={submitted}
       isCorrect={isCorrect}
+      result={result}
       progress={progress}
-      onClose={close}
+      onClose={handleClose}
       onSelectAnswer={selectAnswer}
       onSubmit={submit}
-      onNext={next}
+      onNext={handleNext}
     />
   )
 }

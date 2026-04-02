@@ -61,3 +61,24 @@
 @media (max-width: 640px) {
   .sidebar { transform: translateX(-100%); }
 }
+
+.navText {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.navLabel {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.navHint {
+  font-size: 11px;
+  font-weight: 400;
+  color: rgba(255,255,255,.35);
+  line-height: 1.2;
+}
+.active .navHint {
+  color: rgba(255,164,91,.7);
+}
